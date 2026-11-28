@@ -1,0 +1,33 @@
+# GitHub Actions for mouse-identity-gold — written but NOT enabled.
+# GitHub only runs workflows in .github/workflows/. To enable: git mv .github/workflows.disabled/ci.yml .github/workflows/ci.yml
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+      - name: ffmpeg (rendering and frame-grid tests)
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get update && sudo apt-get install -y ffmpeg; else brew install ffmpeg; fi
+      - name: Chrome for the check-page browser tests
+        run: uv run --group browser playwright install --with-deps chrome
+      - name: All tests (synthetic data only, no API key)
+        run: scripts/test.sh

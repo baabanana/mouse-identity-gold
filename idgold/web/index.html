@@ -1,0 +1,1721 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小鼠对应检查</title>
+<style>
+  :root { --bg:#14171a; --panel:#1e2327; --line:#333b42; --text:#e8ecef; --dim:#98a2ab; --accent:#4fb3ff; --ok:#49c36b; --warn:#f0b43c; --bad:#ff6b6b; --blind:#c79bff; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 -apple-system,"PingFang SC",sans-serif; }
+  body.blind { box-shadow:inset 0 0 0 4px var(--blind); }
+  header { display:flex; gap:14px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  body.blind header { background:#241c33; }
+  header h1 { font-size:16px; margin:0; }
+  .dim { color:var(--dim); }
+  button, select { background:#2a3137; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 12px; cursor:pointer; font:inherit; }
+  button:hover { border-color:var(--accent); }
+  button:disabled { opacity:.4; cursor:default; }
+  #blindBanner { background:var(--blind); color:#1b1230; font-weight:700; padding:8px 16px; text-align:center; }
+  .status { font-size:13px; color:var(--dim); }
+  .status[data-state="server"] { color:var(--ok); }
+  .status[data-state="saving"], .status[data-state="pending"] { color:var(--accent); }
+  .status[data-state="browser"] { color:var(--warn); }
+  .status[data-state="failed"], .status[data-state="conflict"] { color:var(--bad); font-weight:700; }
+  #notice { margin:10px 14px 0; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:var(--panel); display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  #notice[data-kind="ok"] { border-color:var(--ok); }
+  #notice[data-kind="warn"] { border-color:var(--warn); }
+  #notice[data-kind="error"] { border-color:var(--bad); }
+  #notice .msg { flex:1; min-width:240px; }
+  main { display:grid; grid-template-columns:minmax(300px,520px) minmax(240px,340px) minmax(300px,430px); gap:14px; padding:14px; align-items:start; justify-content:center; }
+  @media (max-width:1100px) { main { grid-template-columns:1fr; } }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  video { width:100%; display:block; background:#000; border-radius:6px; }
+  .vwrap { position:relative; }
+  .vwrap canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .controls { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+  .controls .on { border-color:var(--accent); color:var(--accent); }
+  .still { margin-bottom:10px; }
+  .still:last-child { margin-bottom:0; }
+  .still canvas { display:block; margin:0 auto; border-radius:6px; background:#000; aspect-ratio:1/1; height:min(calc((100vh - 170px) / 2), 340px); max-width:100%; }
+  .cap { font-weight:700; margin-bottom:4px; }
+  h2 { font-size:16px; margin:0 0 10px; }
+  #badges { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; min-height:26px; }
+  .badge { font-size:13px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--dim); }
+  .badge.warn { border-color:var(--warn); color:var(--warn); }
+  .row { display:flex; align-items:center; gap:8px; padding:8px; border-radius:8px; border:1px solid transparent; margin-bottom:6px; flex-wrap:wrap; }
+  .row.focus { border-color:var(--accent); background:#24333f; }
+  .row.empty .chip { outline:2px dashed var(--warn); outline-offset:2px; }
+  .chip { display:inline-flex; width:34px; height:34px; align-items:center; justify-content:center; border-radius:6px; font-weight:700; font-size:18px; color:#111; cursor:pointer; }
+  .arrow { color:var(--dim); }
+  .opt { min-width:40px; height:36px; padding:0 10px; font-weight:700; }
+  .opt.picked { outline:3px solid var(--text); outline-offset:1px; }
+  .opt .holder { display:inline-block; margin-left:4px; padding:0 4px; border-radius:3px; font-size:11px; line-height:16px; color:#111; font-weight:700; vertical-align:middle; }
+  #endCanvas.pickable { cursor:pointer; }
+  .opt.used { opacity:.35; }
+  .opt.plain { font-weight:400; }
+  .opt.bymodel::after { content:"模型"; font-size:10px; font-weight:400; margin-left:3px; color:var(--dim); }
+  body.has-review .opt.bymodel::after { content:"一轮"; }
+  .opt.byverify::after { content:"复核"; font-size:10px; font-weight:400; margin-left:3px; color:var(--warn); }
+  #note { font-size:13px; margin:6px 0 10px; min-height:20px; }
+  #next { width:100%; margin-top:10px; padding:10px; font-size:16px; }
+  #next:not(:disabled) { background:#1f4d33; border-color:var(--ok); }
+  .help { color:var(--dim); font-size:13px; margin:12px 0 0; }
+  kbd { background:#2a3137; border:1px solid var(--line); border-radius:3px; padding:0 4px; font-size:12px; }
+  .jump { display:inline-flex; align-items:center; gap:6px; color:var(--dim); }
+  .jump input { width:76px; background:#2a3137; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
+  #done { text-align:center; padding:40px 12px; display:none; margin:16px; }
+  /* overview: one cell per question */
+  :root { --st-same:#49c36b; --st-changed:#4fb3ff; --st-unclear:#f0b43c; --st-wrong:#ff6b6b; --st-todo:#2a3137; }
+  .st-same { background:var(--st-same); }
+  .st-changed { background:var(--st-changed); }
+  .st-unclear { background:var(--st-unclear); }
+  .st-wrong { background:repeating-linear-gradient(135deg, var(--st-wrong) 0 3px, #a83a3a 3px 6px); }
+  .st-todo { background:var(--st-todo); box-shadow:inset 0 0 0 1px #4a545d; }
+  .st-rfid { background:repeating-linear-gradient(45deg, #3cc8b4 0 3px, #1f7f72 3px 6px); }
+  #rfidBox { font-size:13px; margin:10px 0 0; padding:8px; border:1px dashed #3cc8b4; border-radius:6px; }
+  #rfidBox .ev { margin-bottom:6px; }
+  #rfidBox button { border-color:#3cc8b4; }
+  #overviewBtn.on { border-color:var(--accent); color:var(--accent); }
+  #overview { margin:10px 14px 0; padding:12px 14px; background:var(--panel); border:1px solid var(--accent); border-radius:8px; }
+  .ov-head { display:flex; gap:6px 14px; align-items:baseline; flex-wrap:wrap; margin-bottom:8px; }
+  .ov-head h2 { margin:0; }
+  #ovLegend { display:flex; gap:6px 16px; flex-wrap:wrap; font-size:13px; margin-bottom:10px; }
+  .lg { display:inline-flex; align-items:center; gap:6px; }
+  .lg b { font-variant-numeric:tabular-nums; }
+  .sw { width:14px; height:14px; border-radius:3px; display:inline-block; flex:none; }
+  #ovGrid { display:flex; flex-direction:column; gap:3px; overflow-x:auto; padding:3px 2px; }
+  .ov-row { display:flex; align-items:center; gap:7px; }
+  .ov-row .rn { width:34px; flex:none; text-align:right; font-size:11px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .ov-grp { display:grid; grid-template-columns:repeat(10, 15px); gap:2px; flex:none; }
+  .cell { width:15px; height:15px; padding:0; border:0; border-radius:2px; cursor:pointer; }
+  .cell:hover { outline:2px solid var(--text); outline-offset:1px; }
+  .cell.here { outline:2px solid #fff; outline-offset:2px; }
+  .cell.dim { opacity:.15; }
+  @media (max-width:980px) { .ov-grp { grid-template-columns:repeat(10, 11px); gap:1px; } .cell { width:11px; height:11px; } }
+  #ovCats { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap:4px 18px; margin-top:12px; }
+  #ovCats:empty { display:none; }
+  .cat { display:grid; grid-template-columns:156px minmax(50px, 1fr) max-content; gap:10px; align-items:center; text-align:left; padding:4px 10px; font-size:13px; min-width:0; }
+  .cat.on { border-color:var(--accent); background:#24333f; }
+  .cat .bar { display:flex; height:10px; border-radius:3px; overflow:hidden; background:var(--bg); box-shadow:inset 0 0 0 1px #4a545d; }
+  .cat .bar i { display:block; height:100%; }
+  .cat .cv { color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #jumpNote { margin:10px 14px 0; padding:8px 12px; border-radius:8px; border:1px solid var(--warn); background:var(--panel); display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  #jumpNote .msg { flex:1; min-width:240px; }
+  #doneGo { padding:10px 18px; font-size:16px; background:#1f4d33; border-color:var(--ok); margin-top:6px; }
+  /* several people at once */
+  .who { font-size:13px; }
+  .linkish { background:none; border:0; color:var(--accent); padding:0 2px; text-decoration:underline; font-size:13px; }
+  #online { font-size:13px; color:var(--blind); }
+  #conflicts { margin:10px 14px 0; padding:10px 12px; border:2px solid var(--bad); border-radius:8px; background:var(--panel); }
+  .cf-head { font-weight:700; margin-bottom:4px; }
+  .cf { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:2px 12px; padding:8px 0 4px; border-top:1px solid var(--line); align-items:start; }
+  .cf > b { grid-row:span 3; }
+  .cf-mine { color:var(--accent); }
+  .cf-theirs { color:var(--warn); }
+  .cf-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; }
+  #skipNote { margin:10px 14px 0; padding:6px 12px; border-radius:8px; border:1px solid var(--blind); background:var(--panel); display:flex; gap:10px; align-items:center; font-size:13px; }
+  #skipNote .msg { flex:1; }
+  #fileNote { font-size:13px; margin:-4px 0 8px; color:var(--dim); }
+  #peerNote { font-size:13px; padding:5px 8px; border-radius:6px; margin-bottom:8px; border:1px solid var(--blind); color:var(--blind); }
+  #remoteNote { font-size:13px; padding:6px 8px; border-radius:6px; margin-bottom:8px; border:1px solid var(--warn); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  #remoteNote .msg { flex:1; min-width:200px; }
+  .cell.busy { position:relative; }
+  .cell.busy::after { content:""; position:absolute; right:-3px; top:-3px; width:8px; height:8px; border-radius:50%; background:var(--blind); box-shadow:0 0 0 1px #111; }
+  #ovPeople { font-size:13px; color:var(--blind); margin:-4px 0 8px; }
+  #ovPeople:empty { display:none; }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.65); display:flex; align-items:center; justify-content:center; z-index:20; padding:16px; }
+  .modal-box { background:var(--panel); border:1px solid var(--accent); border-radius:10px; padding:18px 20px; width:min(440px, 100%); }
+  .modal-box h2 { margin-bottom:6px; }
+  .modal-box input { width:100%; font:inherit; font-size:17px; padding:8px 10px; background:#2a3137; color:var(--text); border:1px solid var(--line); border-radius:6px; }
+  .modal-box .actions { display:flex; gap:8px; margin-top:12px; }
+</style>
+</head>
+<body>
+<div id="blindBanner" hidden>盲答模式：没有预填答案，不显示模型说明，视频上没有彩色跟随框（只在开头标字母、结尾标号码），结果存在单独的盲答进度里。</div>
+<header>
+  <h1 id="title">小鼠对应检查</h1>
+  <span id="progress"></span>
+  <span class="dim" id="timing"></span>
+  <span class="status" id="saveStatus" data-state="loading">载入进度…</span>
+  <span class="who" id="who" hidden>标注人：<b id="whoName"></b> <button class="linkish" id="rename" type="button">改名</button></span>
+  <span id="online"></span>
+  <span style="flex:1"></span>
+  <select id="filter" aria-label="显示哪些段">
+    <option value="all">全部的段</option>
+    <option value="todo">只看还没确认的</option>
+    <option value="important">只看重点段</option>
+    <option value="wrong">只看标错的</option>
+    <option value="verify">只看复核有问题的</option>
+    <option value="unsure">只看模型仍拿不准的</option>
+  </select>
+  <button id="overviewBtn" aria-expanded="false" aria-controls="overview" title="每段一格：哪些标了、哪些没标，点一格跳过去（快捷键 V）">总览（V）</button>
+  <label class="jump">跳到第 <input id="jumpTo" type="number" min="1" step="1" inputmode="numeric"> 段</label>
+  <button id="jumpGo">跳转</button>
+  <button id="prev">上一段</button>
+  <button id="importBtn" title="导入旧的浏览器快照、导出结果或进度文件">导入进度</button>
+  <input id="importFile" type="file" accept=".json,application/json" hidden>
+  <button id="export" title="每段一条的结果文件（旧格式）">导出结果</button>
+  <button id="exportState" title="完整的进度文件，可以在电脑之间搬">下载进度文件</button>
+</header>
+<div id="notice" role="status" hidden></div>
+<section id="conflicts" aria-label="冲突" hidden></section>
+<div id="skipNote" role="status" hidden><span class="msg"></span><button id="skipClose" aria-label="关闭提示">×</button></div>
+<div id="jumpNote" role="status" hidden><span class="msg"></span><button id="jumpNoteAll">改看「全部的段」</button><button id="jumpNoteClose" aria-label="关闭提示">×</button></div>
+<section id="overview" aria-label="总览" hidden>
+  <div class="ov-head"><h2>总览</h2><span id="ovSummary"></span><span class="dim" id="ovFilter"></span><span style="flex:1"></span><button id="ovClose">关闭（V / Esc）</button></div>
+  <div id="ovPeople"></div>
+  <div id="ovLegend"></div>
+  <div id="ovGrid"></div>
+  <div id="ovCats"></div>
+  <p class="help" id="ovHelp">点一格跳到那一段，总览随之关闭；鼠标停在格子上能看到段号、状态和标记。白框是当前这一段。总览只读进度，不改任何东西；标注的按键照常能用。</p>
+</section>
+<main id="work">
+  <section>
+    <div class="vwrap"><video id="video" muted loop playsinline></video><canvas id="videoOverlay" width="640" height="640" aria-hidden="true"></canvas></div>
+    <div class="controls">
+      <span class="dim">速度</span>
+      <button data-rate="0.25">0.25×</button>
+      <button data-rate="0.5">0.5×</button>
+      <button data-rate="1">1×</button>
+      <button id="toggle">暂停</button>
+      <button id="replay">重播</button>
+    </div>
+  </section>
+  <section>
+    <div class="still"><div class="cap">开头（字母）</div><canvas id="startCanvas" width="640" height="640" aria-label="开头画面，小鼠标着字母"></canvas></div>
+    <div class="still"><div class="cap" id="endCap">结尾：字母是当前答案，和开头同一个字母应该是同一只鼠</div><canvas id="endCanvas" width="640" height="640" aria-label="结尾画面，小鼠标着当前答案的字母和号码"></canvas></div>
+  </section>
+  <section>
+    <div id="badges"></div>
+    <h2 id="heading">颜色一直跟着同一只鼠吗？</h2>
+    <p id="fileNote" hidden></p>
+    <div id="peerNote" role="status" hidden></div>
+    <div id="remoteNote" role="status" hidden><span class="msg"></span><button id="useRemote" type="button">用别人的答案</button></div>
+    <div id="rows"></div>
+    <p id="note" class="dim"></p>
+    <button id="wrong">不对，先标记（W）</button>
+    <button id="allUnclear">这一段全部看不清</button>
+    <div id="rfidBox" hidden><div class="ev" id="rfidEvidence"></div><button id="rfidUse" type="button">人判断不了，按 RFID（钻管子）</button></div>
+    <button id="next" disabled>确认，下一段（回车）</button>
+    <p class="help" id="help"></p>
+  </section>
+</main>
+<section id="done">
+  <h2 id="doneTitle">这一轮看完了</h2>
+  <p class="dim" id="doneText">点右上角“导出结果”下载结果文件；也可以“下载进度文件”，在电脑之间搬。</p>
+  <p id="doneActions"><button id="doneGo" hidden></button></p>
+</section>
+<div id="nameDialog" class="modal" role="dialog" aria-modal="true" aria-labelledby="nameTitle" hidden>
+  <form id="nameForm" class="modal-box">
+    <h2 id="nameTitle">你的名字</h2>
+    <p class="dim">几个人可以同时标。每一段会记下是谁、什么时候标的。名字只存在这个浏览器里，之后可以在顶栏“改名”。</p>
+    <input id="nameInput" maxlength="40" autocomplete="name" aria-label="你的名字" placeholder="例如：小王">
+    <div class="actions"><button type="submit" id="nameOk">开始</button><button type="button" id="nameCancel" hidden>取消</button></div>
+  </form>
+</div>
+<script src="data.js"></script>
+<script src="frames.js"></script>
+<script>
+(function () {
+  "use strict";
+  const DATA = window.GOLD;
+  const BLIND = new URLSearchParams(location.search).get("mode") === "blind";
+  const BASE_KEY = "gold_check_" + DATA.meta.session + "_" + DATA.meta.hour + "_seed" + DATA.meta.seed;
+  const KEY = BLIND ? BASE_KEY + "_blind" : BASE_KEY;       // browser cache key (the old page used BASE_KEY)
+  const SYNC_KEY = KEY + "_sync", STASH_KEY = KEY + "_stash";
+  const API = "api/state" + (BLIND ? "?mode=blind" : "");
+  const UNCLEAR = "unclear", GONE = "gone", RFID = "rfid";
+  const BADGES = { no_model: ["模型没有答案", true], unclear: ["模型有看不清的", true], low: ["模型把握低", true], medium: ["模型把握中等", false], high: ["模型把握高", false], tracker: ["和跟踪结果不同", true], verify_wrong: ["复核：有问题", true], verify_unclear: ["复核：看不清", true], verify_ok: ["复核：通过", false], no_verify: ["没有复核结果", true], food: ["吃饭区", true], still_unsure: ["两轮后仍拿不准", true] };
+  const MODEL_FLAGS = ["no_model", "unclear", "low", "medium", "high", "tracker"];
+  const REVIEW_FLAGS = ["verify_wrong", "verify_unclear", "verify_ok", "no_verify", "still_unsure"];
+  const $ = id => document.getElementById(id);
+  const video = $("video");
+
+  // ---------- which review / model information this page data has ----------
+  let QUESTIONS = DATA.questions;
+  let hasModel = false, hasReview = false, hasImportant = false;
+
+  // A record that says something: confirmed, marked wrong, or answered from RFID because a person cannot judge it (docs/0003).
+  function isKept(rec) { return !!rec && (rec.confirmed === true || rec.verdict === "wrong" || rec.verdict === RFID); }
+  const isRfid = rec => !!rec && rec.confirmed !== true && rec.verdict === RFID;
+  function fresh() { return { index: 0, filter: "all", answers: {} }; }
+  function sanitize(raw) {
+    const st = fresh();
+    if (raw && typeof raw === "object") {
+      if (Number.isFinite(raw.index)) st.index = Math.max(0, Math.floor(raw.index));
+      if (typeof raw.filter === "string") st.filter = raw.filter;
+      if (raw.answers && typeof raw.answers === "object") st.answers = raw.answers;
+    }
+    return st;
+  }
+  function dropIncomplete(st) {   // same rule as the old page: neither confirmed nor marked wrong is dropped on load
+    Object.keys(st.answers).forEach(id => { if (!isKept(st.answers[id])) delete st.answers[id]; });
+  }
+  function keptAnswers(st) {
+    const out = {};
+    Object.keys(st.answers).forEach(id => { if (isKept(st.answers[id])) out[id] = st.answers[id]; });
+    return out;
+  }
+  function lsGet(key) { try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
+  function lsSet(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; } }
+  function lsDel(key) { try { localStorage.removeItem(key); } catch (e) { /* ignore */ } }
+  function lsText(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+
+  let state = fresh(), rate = 0.5, openedAt = performance.now(), selected = null, ready = false;
+  // Several people (docs/0002-multi-annotator.md): saves go per question to api/answers, a heartbeat to api/presence.
+  const STORE_LS = KEY + "_multi", SEEN_LS = KEY + "_seen", NAME_LS = "idgold_name";
+  const ANSWERS_API = "api/answers" + (BLIND ? "?mode=blind" : ""), PRESENCE_API = "api/presence" + (BLIND ? "?mode=blind" : "");
+  const CLIENT = "c-" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);   // this page, this visit
+  const POLL_MS = Number(window.IDGOLD_POLL_MS) > 0 ? Number(window.IDGOLD_POLL_MS) : 3000;
+  const server = { on: false, rev: 0, savedRev: 0, savedAt: null, namedSince: null, base: {}, msOwed: {}, conflicts: {}, deferred: {}, forced: {}, invalid: {},
+                   people: [], loadedAnswers: "", loadedRev: 0, lastTimePush: 0, inflight: false, again: false, pulling: false, pullAgain: false,
+                   failed: "", offline: "", old: false, unreachable: false, timer: null, retry: null };
+  let myName = "", touched = false, lastDirection = 1, unclaimed = null;
+
+  // ---------- flags and prefill ----------
+  function visibleFlags(q) {
+    if (BLIND) return [];
+    return (q.flags || []).filter(f => BADGES[f] && (MODEL_FLAGS.includes(f) ? hasModel : REVIEW_FLAGS.includes(f) ? hasReview : true));
+  }
+  const important = q => visibleFlags(q).some(f => BADGES[f][1]);
+  function source(q) { return BLIND ? null : (q.proposal || (q.model ? q.model.map : null)); }
+  let hasPrefill = false;
+  function prefill(q) {
+    const map = {}, src = source(q);
+    if (src) Object.entries(src).forEach(([letter, value]) => { if (value !== UNCLEAR) map[letter] = value; });
+    return map;
+  }
+  function record(q) {
+    if (!state.answers[q.id]) state.answers[q.id] = { map: prefill(q), ms: 0, confirmed: false };
+    return state.answers[q.id];
+  }
+  function current() { return QUESTIONS[state.index]; }
+  function complete(q) { return q.in.every(item => record(q).map[item.label] !== undefined); }
+  function focusLetter(q) {
+    if (selected && q.in.some(item => item.label === selected)) return selected;
+    const open = q.in.find(item => record(q).map[item.label] === undefined);
+    return open ? open.label : null;
+  }
+  function bank() {
+    const q = current();
+    if (!q || openedAt === null) return;
+    const spent = Math.min(MAX_VISIT_MS, Math.round(performance.now() - openedAt));   // longer: the page was left open
+    record(q).ms += spent;
+    if (server.on && spent > 0) server.msOwed[q.id] = (server.msOwed[q.id] || 0) + spent;
+    openedAt = performance.now();
+  }
+  function sameAsModel(q, map) {
+    const src = source(q);
+    return !!src && q.in.every(item => src[item.label] === map[item.label]);
+  }
+
+  // ---------- notices and save status ----------
+  function showNotice(text, kind, actions) {
+    const box = $("notice"); box.textContent = ""; box.dataset.kind = kind || "info";
+    const msg = document.createElement("span"); msg.className = "msg"; msg.textContent = text; box.append(msg);
+    (actions || []).forEach(action => {
+      const b = document.createElement("button"); b.textContent = action.label; b.onclick = action.run; box.append(b);
+    });
+    const close = document.createElement("button"); close.textContent = "×"; close.setAttribute("aria-label", "关闭提示"); close.onclick = () => { box.hidden = true; };
+    box.append(close); box.hidden = false;
+  }
+  function hideNotice() { $("notice").hidden = true; }
+  function setStatus(kind, text) { const el = $("saveStatus"); el.dataset.state = kind; el.textContent = text; }
+  function clock(iso) { const d = iso ? new Date(iso) : new Date(); return d.toLocaleTimeString("zh-CN", { hour12: false }); }
+  function shortTime(iso) {
+    if (!iso) return "";
+    const d = new Date(iso), now = new Date();
+    const hm = d.toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" });
+    return d.toDateString() === now.toDateString() ? hm : (d.getMonth() + 1) + "-" + d.getDate() + " " + hm;
+  }
+  function dayOf(iso) { const d = iso ? new Date(iso) : new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function updateStatus() {
+    $("saveStatus").dataset.rev = server.on ? Math.max(server.rev, server.savedRev) : "";
+    if (!server.on) { setStatus("browser", server.unreachable ? "连不上 idgold server：修改只存在这个浏览器里（服务器回来后刷新页面）" : "只存在这个浏览器里（没有连接 idgold server；换电脑请点“下载进度文件”）"); return; }
+    const conflicts = Object.keys(server.conflicts).length;
+    const waiting = dirtyIds().filter(id => !blocked(id)).length;
+    const invalid = Object.keys(server.invalid).filter(id => blocked(id) && !server.conflicts[id]);
+    if (server.old) { setStatus("failed", "服务器是旧版本，不能按段保存：修改留在这个浏览器里（请重启 idgold server）"); return; }
+    if (!myName) { setStatus("failed", "还没填名字：修改只留在这个浏览器里，填了名字才存进文件"); return; }
+    if (server.failed) { setStatus("failed", "保存失败：" + server.failed + "（修改留在这个浏览器里，稍后自动重试）"); return; }
+    if (conflicts) { setStatus("conflict", "有 " + conflicts + " 段冲突等你选（见上面；别的段照常保存）"); return; }
+    if (invalid.length) { setStatus("failed", "第 " + (indexOf(invalid[0]) + 1) + " 段存不进文件：" + server.invalid[invalid[0]].error + "（改一下这一段会再试）"); return; }
+    if (server.offline) { setStatus("failed", server.offline + "（修改留在这个浏览器里，连上后自动保存；暂时看不到别人的进度）"); return; }
+    if (server.inflight) { setStatus("saving", "保存中…"); return; }
+    if (waiting) { setStatus("pending", "有改动，马上保存到文件…"); return; }
+    const rev = Math.max(server.rev, server.savedRev);
+    if (rev === 0) setStatus("server", "已连接 idgold server，还没有存过（有改动会自动写进文件）");
+    else setStatus("server", "已保存到文件（第 " + rev + " 版，" + clock(server.savedAt) + "）");
+  }
+
+  // ---------- several people at once (docs/0002-multi-annotator.md) ----------
+  // server.base: each question's record as last seen in the file (with its version v, by, at). The working copy
+  // (state.answers) differs from it only where this page changed something not saved yet; only those questions are
+  // sent, each with the version it started from, and the server merges them one question at a time. With a server,
+  // everything this page keeps in the browser is one localStorage value (STORE_LS) written in one go, so the working
+  // copy and the versions it is based on always belong together. <KEY> belongs to old pages: when it changed since
+  // this browser last looked, it is an old page's progress and is merged like an import.
+  const MAX_VISIT_MS = 30 * 60 * 1000, MS_ADD_MAX = 24 * 3600 * 1000, TIME_PUSH_MS = 60 * 1000;
+  function contentOf(rec) {                       // what a record says: confirmed / wrong and the map; null otherwise
+    if (!isKept(rec)) return null;
+    const map = {};
+    Object.keys(rec.map || {}).sort().forEach(k => { map[k] = String(rec.map[k]); });
+    return { state: rec.confirmed === true ? "confirmed" : isRfid(rec) ? RFID : "wrong", map: map };
+  }
+  const contentKey = rec => JSON.stringify(contentOf(rec));
+  const versionOf = rec => (rec && Number.isInteger(rec.v) && rec.v >= 0 ? rec.v : 0);
+  const clone = x => (x === undefined || x === null ? x : JSON.parse(JSON.stringify(x)));
+  const obj = x => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const QIDS = new Set();
+  // forced: the person confirmed the answer on screen while a newer version waited (section 7.3): send it anyway
+  function isDirty(id) { return !!server.forced[id] || contentKey(state.answers[id]) !== contentKey(server.base[id]); }
+  function allIds() { const s = new Set(Object.keys(state.answers)); Object.keys(server.base).forEach(id => s.add(id)); return Array.from(s); }
+  function dirtyIds() { return allIds().filter(id => QIDS.has(id) && isDirty(id)); }
+  function blocked(id) { return !!server.conflicts[id] || (!!server.invalid[id] && server.invalid[id].key === contentKey(state.answers[id])); }
+  function timeOwed(id) { return server.msOwed[id] > 0 && QIDS.has(id) && isKept(server.base[id]) && !blocked(id); }
+  function wantPush() {
+    if (!server.on || !myName || server.old) return false;
+    return dirtyIds().some(id => !blocked(id)) || (Date.now() - server.lastTimePush >= TIME_PUSH_MS && Object.keys(server.msOwed).some(timeOwed));
+  }
+  function answersKey(st) { return JSON.stringify(Object.keys(keptAnswers(st)).sort().map(id => [id, contentKey(st.answers[id])])); }
+  function withMs(rec, id) { const out = clone(rec); out.ms = (rec.ms || 0) + (server.msOwed[id] || 0); return out; }
+  // Take the file's record for a question. keepLocal: the working copy says the same (or is a half-done edit on
+  // screen); keep what is shown and only take the version, name and time.
+  function adopt(id, rec, keepLocal) {
+    if (rec === undefined || rec === null) delete server.base[id]; else server.base[id] = clone(rec);
+    delete server.deferred[id]; delete server.forced[id];
+    const mine = state.answers[id];
+    if (keepLocal) { if (isKept(mine) && isKept(rec)) ["v", "by", "at", "via"].forEach(f => { if (rec[f] === undefined) delete mine[f]; else mine[f] = rec[f]; }); return; }
+    if (isKept(rec)) state.answers[id] = withMs(rec, id); else delete state.answers[id];
+  }
+  function sameRecord(a, b) {
+    return versionOf(a) === versionOf(b) && contentKey(a) === contentKey(b) && (a ? a.ms || 0 : 0) === (b ? b.ms || 0 : 0) && (a ? a.by : undefined) === (b ? b.by : undefined);
+  }
+  function persist() {
+    if (!server.on) {                                                        // browser only: the old key, as before
+      lsSet(KEY, state);
+      if (server.unreachable && answersKey(state) !== server.loadedAnswers) lsSet(SYNC_KEY, { rev: server.loadedRev, dirty: true });   // merged later against that version
+      return;
+    }
+    lsSet(STORE_LS, { index: state.index, filter: state.filter, answers: state.answers, rev: server.rev, records: server.base,
+                      ms: server.msOwed, conflicts: server.conflicts, forced: server.forced });
+  }
+  function save() {
+    persist();
+    if (wantPush()) schedulePush(400);
+    if (ready && (Object.keys(server.conflicts).length || !$("conflicts").hidden)) renderConflicts();   // follows edits and choices
+    updateStatus();
+  }
+  function snapshot() {
+    const snap = { key: KEY, savedAt: new Date().toISOString(), state: { index: state.index, filter: state.filter, answers: keptAnswers(state) } };
+    if (server.on && server.rev) snap.rev = server.rev;
+    return snap;
+  }
+  function schedulePush(delay) {
+    if (server.timer) clearTimeout(server.timer);
+    server.timer = setTimeout(() => { server.timer = null; push(false); }, delay);
+  }
+  function flush(keepalive) {
+    if (!server.on) return;
+    if (server.timer) { clearTimeout(server.timer); server.timer = null; }
+    push(keepalive, true);
+  }
+  // Changed questions, each with the version it started from; time on questions the file has an answer for goes
+  // along with them, on its own at most once a minute (every save is a new version of the file and a history copy).
+  function pushItems(withTime) {
+    const changes = {}, sent = {};
+    dirtyIds().forEach(id => {
+      if (blocked(id)) return;
+      const rec = state.answers[id], base = server.base[id];
+      let record = null;
+      if (rec) {
+        record = { map: Object.assign({}, rec.map || {}), confirmed: rec.confirmed === true };
+        if (typeof rec.verdict === "string") record.verdict = rec.verdict;
+        if (typeof rec.changed === "boolean") record.changed = rec.changed;
+        if (typeof rec.note === "string" && rec.note) record.note = rec.note;
+      }
+      const owed = Math.round(server.msOwed[id] || 0), own = rec ? Math.round((rec.ms || 0) - ((base && base.ms) || 0)) : 0;   // e.g. an imported record's time
+      const add = Math.min(MS_ADD_MAX, Math.max(owed, own, 0));
+      changes[id] = { base: versionOf(base), record: record, msAdd: add };
+      sent[id] = { key: contentKey(rec), ms: add, forced: !!server.forced[id] };
+    });
+    if (withTime || Object.keys(changes).length || Date.now() - server.lastTimePush >= TIME_PUSH_MS) {
+      Object.keys(server.msOwed).forEach(id => {
+        if (changes[id] || !timeOwed(id)) return;
+        const ms = Math.min(MS_ADD_MAX, Math.round(server.msOwed[id]));
+        changes[id] = { msAdd: ms };
+        sent[id] = { key: null, ms: ms, timeOnly: true };
+      });
+    }
+    return { changes: changes, sent: sent };
+  }
+  async function push(keepalive, withTime) {
+    if (!server.on || server.old || !myName) { updateStatus(); return; }
+    if (server.inflight) { server.again = true; return; }
+    const items = pushItems(!!withTime);
+    if (!Object.keys(items.changes).length) { updateStatus(); return; }
+    if (Object.keys(items.sent).some(id => items.sent[id].timeOnly)) server.lastTimePush = Date.now();
+    server.inflight = true; updateStatus();
+    let pullAfter = false;
+    try {
+      const body = JSON.stringify({ key: KEY, by: myName, client: CLIENT, changes: items.changes });
+      const r = await fetch(ANSWERS_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: body, keepalive: !!keepalive && body.length < 60000 });
+      const info = await r.json().catch(() => ({}));
+      if (r.status === 404 || r.status === 405) { server.old = true; throw new Error("服务器是旧版本"); }
+      if (!r.ok) { const error = new Error(info.error || ("HTTP " + r.status)); error.status = r.status; throw error; }
+      server.failed = "";
+      pullAfter = takeResults(info, items.sent);
+    } catch (e) {
+      server.failed = String(e && e.message || e);
+      if (!server.old) {
+        if (server.retry) clearTimeout(server.retry);
+        server.retry = setTimeout(() => { server.retry = null; push(false); }, e && e.status >= 400 && e.status < 500 ? 30000 : 5000);
+      }
+    } finally {
+      server.inflight = false;
+      persist();
+      if (!server.failed && (server.again || wantPush())) schedulePush(150);   // changed meanwhile, or time now reportable
+      server.again = false;
+      updateStatus(); renderAfterSync();
+      if (pullAfter) pull();
+    }
+  }
+  // Results of a save. saved / same: the file holds what this page sent (taken as the base; the working copy keeps
+  // any change made since). A time-only item comes back with the file's current record, which may be someone else's
+  // newer answer: it is only taken when it says what this page's base says, anything else waits for the next pull
+  // (applyRemote decides). conflict: nothing changes until the person chooses. invalid: not sent again unchanged.
+  function takeResults(info, sent) {
+    server.savedAt = info.savedAt || server.savedAt;
+    if (Number.isInteger(info.rev)) server.savedRev = Math.max(server.savedRev, info.rev);
+    Object.keys(info.results || {}).forEach(id => {
+      const res = info.results[id], what = sent[id] || { ms: 0 };
+      if (res.status === "invalid") {
+        if (what.timeOnly) delete server.msOwed[id];               // the time of a question the server does not know
+        else server.invalid[id] = { key: what.key, error: res.error || "格式不对" };
+        return;
+      }
+      if (what.forced) delete server.forced[id];
+      delete server.invalid[id];
+      if (res.status === "conflict") { server.conflicts[id] = { theirs: clone(res.record) || null }; delete server.deferred[id]; return; }
+      server.msOwed[id] = Math.max(0, (server.msOwed[id] || 0) - what.ms);
+      if (!server.msOwed[id]) delete server.msOwed[id];
+      const rec = res.record;
+      if (what.timeOnly) {
+        if (rec && contentKey(rec) === contentKey(server.base[id]) && versionOf(rec) >= versionOf(server.base[id])) server.base[id] = clone(rec);
+        return;
+      }
+      if (contentKey(state.answers[id]) === what.key) adopt(id, rec, !isKept(state.answers[id]) || id === currentId());
+      else if (rec) server.base[id] = clone(rec); else delete server.base[id];
+    });
+    return Number.isInteger(info.rev) && info.rev !== server.rev;   // others may have saved in between: fetch them
+  }
+  function currentId() { return ready && state.index < QUESTIONS.length ? current().id : null; }
+
+  // ---------- other people's progress: fetched when the file's rev moves (every heartbeat tells it) ----------
+  async function pull() {
+    if (!server.on) return;
+    if (server.pulling) { server.pullAgain = true; return; }
+    server.pulling = true;
+    try {
+      const r = await fetch(API + (API.includes("?") ? "&" : "?") + "since=" + server.rev, { cache: "no-store" });
+      if (r.status === 404) { if (server.rev > 0) fileWentBack({ rev: 0, state: { answers: {} } }); return; }
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const snap = await r.json();
+      server.offline = "";
+      if (snap.unchanged || snap.key !== KEY || !snap.state) return;
+      if ((snap.rev || 0) < server.rev) fileWentBack(snap);
+      else applyRemote(snap);
+    } catch (e) {
+      server.offline = "读不到文件里的进度：" + (e && e.message || e);
+    } finally {
+      server.pulling = false; updateStatus();
+      if (server.pullAgain) { server.pullAgain = false; pull(); }
+    }
+  }
+  function applyRemote(snap) {
+    const remote = snap.state.answers || {};
+    if (snap.namedSince) server.namedSince = snap.namedSince;
+    const ids = new Set(Object.keys(remote)); Object.keys(server.base).forEach(id => ids.add(id));
+    const here = currentId();
+    let any = false;
+    ids.forEach(id => {
+      const r = remote[id], b = server.base[id];
+      if (sameRecord(r, b) || versionOf(r) < versionOf(b)) return;   // nothing new, or an older copy than this page has
+      any = true;
+      if (server.conflicts[id]) {                                  // keep the choice up to date with the newest version
+        const theirs = server.conflicts[id].theirs;
+        if (versionOf(r) >= versionOf(theirs)) server.conflicts[id].theirs = clone(r) || null;
+        if (contentKey(r) === contentKey(state.answers[id])) { delete server.conflicts[id]; adopt(id, r, id === here); }
+        else if (!isKept(r) && !server.conflicts[id].oldPage) { delete server.conflicts[id]; server.base[id] = clone(r); }   // no answer left to lose: save mine
+        return;
+      }
+      if (isDirty(id)) {                                           // changed here, not saved yet: the save decides
+        if (contentKey(r) === contentKey(state.answers[id]) && !server.forced[id]) adopt(id, r, true);
+        return;
+      }
+      if (id === here && contentKey(r) !== contentKey(b)) { server.deferred[id] = clone(r); return; }   // never under the person's eyes
+      adopt(id, r, id === here);
+    });
+    server.rev = Math.max(server.rev, snap.rev || 0); server.savedAt = snap.savedAt || server.savedAt;
+    persist();
+    if (any) renderAfterSync();
+    if (wantPush() && !server.inflight && !server.timer && !server.retry) schedulePush(400);
+  }
+  // The file was deleted or replaced by an older version: the file is the truth, the browser's progress is put aside.
+  function fileWentBack(snap) {
+    putAside(state.answers, state);
+    takeAll(snap.state.answers || {});
+    server.rev = snap.rev || 0; server.savedRev = server.rev; server.msOwed = {}; server.conflicts = {}; server.forced = {};
+    persist();
+    const stash = lsGet(STASH_KEY);
+    if (stash && stash.state) offerStash(stash);
+    renderOrOpen();
+  }
+  function takeAll(remote) {
+    const pos = { index: state.index, filter: state.filter };
+    state = Object.assign(fresh(), pos);
+    server.base = {}; server.deferred = {};
+    Object.keys(remote).forEach(id => adopt(id, remote[id]));
+  }
+  // Put answers aside (confirmed / wrong ones only) for the person to merge or drop; added to what is already there.
+  function putAside(answers, pos) {
+    const kept = {};
+    Object.keys(answers || {}).forEach(id => { if (isKept(answers[id])) kept[id] = clone(answers[id]); });
+    if (!Object.keys(kept).length) return;
+    const old = lsGet(STASH_KEY);
+    const merged = Object.assign({}, old && old.state && old.state.answers ? old.state.answers : {}, kept);
+    lsSet(STASH_KEY, { savedAt: new Date().toISOString(), state: { index: pos.index || 0, filter: pos.filter || "all", answers: merged } });
+  }
+  // Answers from outside this page's own saves (an old page's progress, an imported file): saved where the file has
+  // no answer; where the file has a different answer, both are shown to choose, never written over it.
+  function mergeIncoming(answers, oldPage) {
+    let conflicts = 0;
+    Object.keys(answers).forEach(id => {
+      const rec = answers[id];
+      if (!QIDS.has(id) || !isKept(rec) || contentKey(rec) === contentKey(server.base[id])) return;
+      const mine = clone(rec);
+      ["v", "by", "at", "via"].forEach(f => { delete mine[f]; });
+      state.answers[id] = mine;
+      delete server.deferred[id];
+      if (server.on && isKept(server.base[id])) { server.conflicts[id] = { theirs: clone(server.base[id]), oldPage: !!oldPage }; conflicts += 1; }
+    });
+    return conflicts;
+  }
+  // An old page's own changes: what <KEY> says differently from the file as it was when that page last synced
+  // (`_sync.rev`, read from the server's history); a page that only moved around or was closed has none. Answers it
+  // gave to questions that had no answer then and have none now are saved; a change to an existing answer, or a
+  // question someone answered since, is shown to choose (after its "this page wins" merge an old page's copy of an
+  // answer can be stale, which looks the same as a change). Returns null when that version cannot be read.
+  async function mergeOldPage(kept, syncRev, snap) {
+    let was = null;
+    if (syncRev === server.rev && snap) was = snap.state.answers || {};
+    else if (syncRev > 0) {
+      try {
+        const r = await fetch(API + (API.includes("?") ? "&" : "?") + "rev=" + syncRev, { cache: "no-store" });
+        if (r.ok) { const j = await r.json(); if (j && j.key === KEY && j.state) was = j.state.answers || {}; }
+      } catch (e) { /* not available: the caller falls back */ }
+    }
+    if (!was) return null;
+    let saved = 0, asked = 0;
+    Object.keys(kept).forEach(id => {
+      if (!QIDS.has(id) || contentKey(kept[id]) === contentKey(was[id])) return;        // not a change of that page
+      if (contentKey(kept[id]) === contentKey(server.base[id])) return;                   // the file says the same now
+      const mine = clone(kept[id]);
+      ["v", "by", "at", "via"].forEach(f => { delete mine[f]; });
+      state.answers[id] = mine;
+      delete server.deferred[id];
+      if (!isKept(was[id]) && !isKept(server.base[id])) saved += 1;                       // a new answer: saved
+      else { server.conflicts[id] = { theirs: clone(server.base[id]) || null, oldPage: true }; asked += 1; }
+    });
+    return { saved: saved, asked: asked };
+  }
+  // Leaving a question: a newer version someone saved while it was on screen is taken now (unless changed here).
+  function settleDeferred(except) {
+    Object.keys(server.deferred).forEach(id => {
+      if (id === except) return;
+      const rec = server.deferred[id];
+      delete server.deferred[id];
+      if (!isDirty(id)) adopt(id, rec);
+    });
+  }
+
+  // ---------- who looks at which question: heartbeat every few seconds, claim after automatic moves ----------
+  async function heartbeat(claim, leaving) {
+    if (!server.on) return null;
+    const qid = currentId();
+    const body = leaving ? { client: CLIENT, leaving: true } : { client: CLIENT, by: myName, qid: qid, claim: !!claim };
+    try {
+      const r = await fetch(PRESENCE_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: !!leaving });
+      if (r.status === 404 || r.status === 405) { server.old = true; updateStatus(); return null; }
+      const info = await r.json();
+      if (!r.ok) throw new Error(info.error || ("HTTP " + r.status));
+      if (leaving) return info;
+      server.offline = "";
+      if (server.old) { server.old = false; save(); }                       // the server was upgraded meanwhile
+      server.people = (info.people || []).filter(p => p.client !== CLIENT);
+      if (Number.isInteger(info.rev) && info.rev !== server.rev) pull();
+      else if (wantPush() && !server.inflight && !server.timer && !server.retry) schedulePush(400);
+      renderPresence();
+      updateStatus();
+      info.qid = qid;
+      return info;
+    } catch (e) {
+      if (!leaving) { server.offline = "连不上服务器：" + (e && e.message || e); updateStatus(); }
+      return null;
+    }
+  }
+  const othersOn = qid => server.people.filter(p => p.qid === qid);
+  const takenByOther = index => index < QUESTIONS.length && othersOn(QUESTIONS[index].id).length > 0;
+  function names(list) { return list.map(p => p.by || "没填名字的人").join("、"); }
+  // After an automatic move the page keeps claiming the question (`unclaimed`) until the server gives it; when someone
+  // else is there first, the page moves on, unless the person already started on it.
+  async function announce(claim) {
+    const info = await heartbeat(claim);
+    if (!info || info.qid !== currentId()) return;                // unreachable (claim again next time), or moved on
+    if (!claim || info.ok !== false) {
+      if (claim && info.qid === unclaimed) unclaimed = null;
+      if (!unclaimed) document.body.dataset.here = (info.qid || "") + ":ok";   // what the server said (tests read it)
+      return;
+    }
+    document.body.dataset.here = (info.qid || "") + ":refused";
+    if (touched) { unclaimed = null; return; }                    // working on it already: stays, shown as also here
+    showSkipped([{ index: state.index, by: info.holder && info.holder.by }]);
+    openedAt = null;                                              // no time for a question it only bounced off
+    const before = state.index;
+    move(lastDirection);
+    if (state.index === before) move(-lastDirection);             // nothing that way: try the other
+  }
+  let skipTimer = null;
+  function showSkipped(list) {
+    if (!list.length) return;
+    const text = "跳过了 " + list.map(item => "第 " + (item.index + 1) + " 段（" + (item.by || names(othersOn(QUESTIONS[item.index].id))) + " 正在看）").join("、");
+    const box = $("skipNote"); box.querySelector(".msg").textContent = text; box.hidden = false;
+    if (skipTimer) clearTimeout(skipTimer);
+    skipTimer = setTimeout(() => { box.hidden = true; }, 8000);
+  }
+  function renderPresence() {
+    const parts = server.people.map(p => (p.by || "没填名字的人") + (p.qid && QIDS.has(p.qid) ? "（第 " + (indexOf(p.qid) + 1) + " 段）" : "（没在看某一段）"));
+    $("online").textContent = parts.length ? "也在标：" + parts.join("、") : "";
+    renderSyncNotes();
+    renderOverview();
+    if (ready && state.index >= QUESTIONS.length) renderDone();
+  }
+  let watching = null;
+  function watchForServer() {                                     // a page that came up while the server was away
+    if (watching) return;
+    watching = setInterval(async () => {
+      const probe = await probeServer();
+      if (!probe.on) return;
+      clearInterval(watching);
+      showNotice("idgold server 连上了。刷新页面就会存进文件；这期间在这个浏览器里做的修改，刷新后会让你合并进去。", "warn", [{ label: "刷新", run: () => location.reload() }]);
+    }, POLL_MS * 3);
+  }
+
+  // ---------- what the file says about the question on screen; conflicts ----------
+  function answerText(q, rec) {
+    const map = (rec && rec.map) || {};
+    const one = v => v === undefined ? "？" : v === UNCLEAR ? "看不清" : v === GONE ? "不在" : v + "号";
+    const pairs = q ? q.in.map(item => item.label + "→" + one(map[item.label])).join("，") : Object.keys(map).map(k => k + "→" + one(map[k])).join("，");
+    const c = contentOf(rec);
+    if (!rec) return "没有答案";
+    return (c ? ({ confirmed: "已确认：", wrong: "标错：", rfid: "按 RFID：" })[c.state] : "改了答案、还没确认：") + pairs;
+  }
+  function whoText(rec) {
+    if (!rec) return "";
+    if (rec.by) return rec.by + " " + shortTime(rec.at);
+    if (rec.via === "import") return "导入 " + shortTime(rec.at);
+    return "未记名（" + dayOf(server.namedSince) + " 前）";
+  }
+  function renderSyncNotes() {
+    const file = $("fileNote"), peer = $("peerNote"), remote = $("remoteNote");
+    const id = currentId();
+    if (!server.on || !id) { file.hidden = peer.hidden = remote.hidden = true; return; }
+    const base = server.base[id];
+    let text = !base ? "文件里：这一段还没有人标" : isKept(base) ? "文件里：" + (base.confirmed === true ? "已确认" : isRfid(base) ? "按 RFID（人判断不了）" : "标错") + " · " + whoText(base) + (base.note ? "（" + base.note + "）" : "") : "文件里：" + whoText(base) + " 改过答案、还没再确认";
+    if (server.conflicts[id]) text += "；你的答案和它冲突，见上面";
+    else if (isDirty(id)) text += "；你的修改还没存进文件";
+    file.textContent = text; file.hidden = false;
+    const others = othersOn(id);
+    peer.hidden = !others.length;
+    if (others.length) peer.textContent = names(others) + " 也在看这一段（从 " + others.map(p => shortTime(p.since)).join("、") + " 起）";
+    const newer = server.deferred[id];
+    remote.hidden = !newer;
+    if (newer) {
+      const who = newer.by || "别人";
+      remote.querySelector(".msg").textContent = who + " " + shortTime(newer.at) + " 刚保存了这一段（" + answerText(current(), newer) + "）。眼前的答案没有换；你确认的答案如果和它不同，会让你选。";
+      $("useRemote").textContent = "用" + who + "的答案";
+    }
+  }
+  function useMine(id) {
+    const theirs = server.conflicts[id] && server.conflicts[id].theirs;
+    if (theirs) server.base[id] = clone(theirs); else delete server.base[id];   // saved on top of their version
+    delete server.conflicts[id];
+  }
+  function useTheirs(id) {
+    const theirs = server.conflicts[id] && server.conflicts[id].theirs;
+    delete server.conflicts[id];
+    adopt(id, theirs);
+  }
+  function renderConflicts() {
+    const box = $("conflicts");
+    const ids = Object.keys(server.conflicts).filter(id => QIDS.has(id)).sort((a, b) => indexOf(a) - indexOf(b));
+    box.hidden = !ids.length;
+    box.textContent = "";
+    if (!ids.length) return;
+    const head = document.createElement("div"); head.className = "cf-head";
+    head.textContent = "有 " + ids.length + " 段冲突：要存的答案和文件里别人存的不同。两个答案都在，看过以后逐段选（别的段照常保存）。";
+    box.append(head);
+    const done = () => { save(); if (ids.includes(currentId())) renderPanel(); else renderAfterSync(); };
+    if (ids.length > 1) {                                         // only the safe one for all at once: keep what the file has
+      const all = document.createElement("div"); all.className = "cf-actions";
+      const theirs = document.createElement("button"); theirs.textContent = "全部用文件里的"; theirs.onclick = () => { ids.forEach(useTheirs); done(); };
+      all.append(theirs); box.append(all);
+    }
+    ids.forEach(id => {
+      const i = indexOf(id), q = QUESTIONS[i], theirs = server.conflicts[id].theirs, mine = state.answers[id];
+      const who = theirs && theirs.by ? theirs.by : theirs ? whoText(theirs) : "别人";
+      const row = document.createElement("div"); row.className = "cf"; row.dataset.q = id;
+      const title = document.createElement("b"); title.textContent = "第 " + (i + 1) + " 段";
+      const a = document.createElement("div"); a.className = "cf-mine";
+      a.textContent = (server.conflicts[id].oldPage ? "旧页面留在这个浏览器里的：" : "你的：") + answerText(q, mine) + "（" + (server.conflicts[id].oldPage ? "更新前在这个浏览器里改的" : myName) + "，还没存进文件）";
+      const b = document.createElement("div"); b.className = "cf-theirs";
+      b.textContent = who + "的：" + answerText(q, theirs) + "（" + whoText(theirs) + "，文件里现在是这个）";
+      const actions = document.createElement("div"); actions.className = "cf-actions";
+      const useMineBtn = document.createElement("button"); useMineBtn.textContent = "用我的"; useMineBtn.dataset.act = "mine";
+      useMineBtn.onclick = () => { useMine(id); done(); };
+      const useTheirsBtn = document.createElement("button"); useTheirsBtn.textContent = "用" + who + "的"; useTheirsBtn.dataset.act = "theirs";
+      useTheirsBtn.onclick = () => { useTheirs(id); done(); };
+      const look = document.createElement("button"); look.textContent = "打开第 " + (i + 1) + " 段"; look.onclick = () => jumpToIndex(i);
+      actions.append(useMineBtn, useTheirsBtn, look);
+      row.append(title, a, b, actions);
+      box.append(row);
+    });
+  }
+  function indexOf(id) { return QUESTIONS.findIndex(q => q.id === id); }
+  function renderAfterSync() {
+    if (!ready) return;
+    renderConflicts();
+    renderHeader();
+    renderSyncNotes();
+    if (state.index >= QUESTIONS.length) renderDone();
+  }
+  function useRemote() {
+    const id = currentId(), rec = id && server.deferred[id];
+    if (!rec) return;
+    adopt(id, rec);
+    save(); renderPanel();
+  }
+
+  // ---------- the name ----------
+  function cleanName(text) { return typeof text === "string" ? text.trim().split(/\s+/).join(" ").slice(0, 40) : ""; }
+  function askName(first) {
+    $("nameInput").value = myName;
+    $("nameCancel").hidden = !!first || !myName;
+    $("nameDialog").hidden = false;
+    setTimeout(() => $("nameInput").focus(), 0);
+  }
+  function setName(text) {
+    const name = cleanName(text);
+    if (!name) return false;
+    myName = name;
+    try { localStorage.setItem(NAME_LS, name); } catch (e) { /* the name then lasts for this visit only */ }
+    $("nameDialog").hidden = true; $("nameInput").blur();       // the shortcut keys work again at once
+    renderWho();
+    save(); announce(!!unclaimed && unclaimed === currentId());
+    return true;
+  }
+  function renderWho() { $("who").hidden = !server.on; $("whoName").textContent = myName || "（还没填）"; }
+
+  // ---------- start: load progress from the server file or from the browser ----------
+  async function probeServer() {
+    if (location.protocol === "file:") return { on: false };
+    try {
+      const r = await fetch(API, { cache: "no-store" });
+      if (r.status === 200) { const j = await r.json(); if (j && j.state && j.key === KEY) return { on: true, snapshot: j }; if (j && j.key !== undefined) return { on: false, mismatch: j.key }; }
+      if (r.status === 404) { const j = await r.json().catch(() => null); if (j && j.server === "idgold") return { on: true, snapshot: null }; }
+    } catch (e) { return { on: false, unreachable: true }; }   // the server is away (e.g. restarting)
+    return { on: false };
+  }
+  function hashText(text) {                                      // FNV-1a, to notice that an old page wrote <KEY>
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return text.length + ":" + h.toString(16);
+  }
+  function offerStash(stash) {
+    const n = Object.keys(keptAnswers(sanitize(stash.state))).length;
+    showNotice("这个浏览器里有 " + n + " 条没有保存进文件的进度，和文件里的不一样，先放在一边了。", "warn", [
+      { label: "合并进来（文件里没有答案的段补存；文件里答案不同的段让你选）", run: () => {
+        const mine = sanitize(stash.state); dropIncomplete(mine);
+        mergeIncoming(mine.answers, true);
+        lsDel(STASH_KEY); hideNotice(); save(); renderOrOpen(); renderConflicts(); updateStatus();
+      } },
+      { label: "丢掉浏览器里的", run: () => { lsDel(STASH_KEY); hideNotice(); } },
+    ]);
+  }
+  // This browser's copy, the versions it was based on, and the file now (section 7.6 of the design).
+  async function initProgress() {
+    const legacyText = lsText(KEY), legacy = sanitize(lsGet(KEY)), sync = lsGet(SYNC_KEY), store = lsGet(STORE_LS);
+    dropIncomplete(legacy);
+    let probe = await probeServer();
+    for (let n = 1; probe.unreachable && n <= 8; n++) {            // the server may be restarting: give it a moment
+      setStatus("saving", "连接 idgold server…（第 " + n + " 次重试）");
+      await sleep(2000);
+      probe = await probeServer();
+    }
+    if (probe.mismatch) showNotice("服务器上的进度文件属于另一份数据（键 " + probe.mismatch + "），本页没有使用它，进度只存在这个浏览器里。", "error");
+    const fromStore = !!store && typeof store.records === "object" && !!store.records && typeof store.answers === "object" && !!store.answers;
+    if (!probe.on && probe.unreachable && fromStore) {              // worked with the server before: carry on offline
+      server.on = true; myName = cleanName(lsText(NAME_LS));
+      state = sanitize({ index: store.index, filter: store.filter, answers: clone(store.answers) });
+      server.rev = server.savedRev = store.rev || 0; server.base = clone(obj(store.records)); server.msOwed = obj(store.ms);
+      server.forced = obj(store.forced); server.conflicts = obj(store.conflicts);
+      server.offline = "连不上服务器";
+      persist();
+      return;
+    }
+    if (!probe.on) {
+      state = legacy;
+      if (probe.unreachable) { server.unreachable = true; server.loadedAnswers = answersKey(state); server.loadedRev = sync && Number.isInteger(sync.rev) && sync.rev > 0 ? sync.rev : 0; watchForServer(); }
+      updateStatus();
+      return;
+    }
+    server.on = true;
+    myName = cleanName(lsText(NAME_LS));
+    const snap = probe.snapshot;
+    const remote = snap ? (snap.state.answers || {}) : {};
+    const rev = snap ? (snap.rev || 0) : 0;
+    server.rev = rev; server.savedRev = rev; server.savedAt = snap ? snap.savedAt : null; server.namedSince = snap ? snap.namedSince || null : null;
+    const pos = fromStore ? store : legacy;
+    state = sanitize({ index: pos.index, filter: pos.filter, answers: fromStore ? clone(store.answers) : {} });
+    if (fromStore) {
+      server.msOwed = obj(store.ms); server.forced = obj(store.forced);
+      const conflicts = obj(store.conflicts), old = obj(store.records);
+      if (rev < (store.rev || 0)) {                                  // the file went back: put this browser's progress aside
+        putAside(state.answers, state); server.msOwed = {}; server.forced = {}; takeAll(remote);
+      } else {
+        const ids = new Set(Object.keys(state.answers).concat(Object.keys(old), Object.keys(remote)));
+        ids.forEach(id => {
+          const mine = state.answers[id];
+          if (conflicts[id]) {                                       // a choice still open: ask again with the newest version
+            if (contentKey(mine) === contentKey(remote[id])) adopt(id, remote[id]);
+            else if (isKept(remote[id]) || conflicts[id].oldPage) { server.conflicts[id] = { theirs: clone(remote[id]) || null, oldPage: !!conflicts[id].oldPage }; if (old[id]) server.base[id] = clone(old[id]); }
+            else if (remote[id]) server.base[id] = clone(remote[id]); else delete server.base[id];   // no answer to lose: saved
+            return;
+          }
+          if (!server.forced[id] && contentKey(mine) === contentKey(old[id])) adopt(id, remote[id]);   // nothing unsaved
+          else if (contentKey(mine) === contentKey(remote[id]) && !server.forced[id]) adopt(id, remote[id], true);
+          else if (old[id]) server.base[id] = clone(old[id]); else delete server.base[id];             // unsaved: against its own base
+        });
+      }
+    } else takeAll(remote);
+    // <KEY> written by an old page since this browser last looked at it (or never looked): its own changes
+    const seen = legacyText ? hashText(legacyText) : null;
+    if (seen && seen !== lsText(SEEN_LS)) {
+      const kept = keptAnswers(legacy), syncRev = sync && Number.isInteger(sync.rev) ? sync.rev : 0;
+      if (!Object.keys(kept).length) { /* nothing to keep */ }
+      else if (!fromStore && !snap && syncRev <= 0) mergeIncoming(kept);                // never had a file: save it now
+      else if (sync && !sync.dirty && syncRev <= rev) { /* the old page had saved everything: a cache */ }
+      else {
+        const done = await mergeOldPage(kept, syncRev, snap);
+        if (done && (done.saved || done.asked)) showNotice("更新前的旧页面在这个浏览器里留下了没存进文件的修改：" + done.saved + " 段已补存" + (done.asked ? "；" + done.asked + " 段在那之后别人改过，见上面的冲突，逐段选" : "") + "。", done.asked ? "warn" : "ok");
+        else if (!done && !Object.keys(kept).every(id => contentKey(kept[id]) === contentKey(remote[id]))) putAside(kept, legacy);   // cannot tell: ask
+      }
+      try { localStorage.setItem(SEEN_LS, seen); } catch (e) { /* asked again next time */ }
+      lsSet(SYNC_KEY, { rev: rev, dirty: false });                 // taken care of; an old page rolled back to reads the file
+    }
+    persist();
+  }
+
+  function showRate() { document.querySelectorAll("[data-rate]").forEach(b => b.classList.toggle("on", Number(b.dataset.rate) === rate)); }
+
+  function renderPanel() {
+    const q = current(), rec = record(q), focus = focusLetter(q);
+    const badges = $("badges"); badges.textContent = "";
+    visibleFlags(q).forEach(flag => {
+      const b = document.createElement("span");
+      b.className = "badge" + (BADGES[flag][1] ? " warn" : ""); b.textContent = BADGES[flag][0];
+      badges.append(b);
+    });
+    const box = $("rows"); box.textContent = "";
+    const used = new Set(Object.values(rec.map));
+    const holder = {};                                  // end number -> the letter it is given to now
+    q.in.forEach(item => { const v = rec.map[item.label]; if (v !== undefined && v !== UNCLEAR && v !== GONE && !holder[v]) holder[v] = item.label; });
+    q.in.forEach(item => {
+      const row = document.createElement("div");
+      row.className = "row" + (item.label === focus ? " focus" : "") + (rec.map[item.label] === undefined ? " empty" : "");
+      const chip = document.createElement("span");
+      chip.className = "chip"; chip.textContent = item.label; chip.style.background = item.colour;
+      chip.onclick = () => { selected = item.label; renderPanel(); };
+      const arrow = document.createElement("span"); arrow.className = "arrow"; arrow.textContent = "→";
+      row.append(chip, arrow);
+      const modelPick = !BLIND && q.model ? q.model.map[item.label] : undefined;
+      const check = hasReview && q.verify ? q.verify.map[item.label] : undefined;
+      const verifyPick = check && check.verdict === "wrong" ? check.answer : undefined;
+      const add = (label, value, plain, colour) => {
+        const b = document.createElement("button");
+        b.className = "opt" + (plain ? " plain" : ""); b.textContent = label; b.dataset.value = value; b.dataset.letter = item.label;
+        if (BLIND && colour) b.style.color = colour;      // blind: as before (the end picture shows numbers in these colours)
+        const who = !BLIND && !plain ? holder[value] : undefined;
+        if (who && who !== item.label) {                  // the number is neutral; a small chip says which letter has it now
+          const mark = document.createElement("span");
+          mark.className = "holder"; mark.textContent = who; mark.style.background = letterColour(q, who);
+          b.append(mark); b.title = value + " 号现在分给了 " + who;
+        }
+        if (rec.map[item.label] === value) b.classList.add("picked");
+        else if (!plain && used.has(value)) b.classList.add("used");
+        if (modelPick === value) b.classList.add("bymodel");
+        if (verifyPick === value) b.classList.add("byverify");
+        b.onclick = () => assign(item.label, value);
+        row.append(b);
+      };
+      q.out.forEach(target => add(target.label, target.label, false, target.colour));
+      add("看不清", UNCLEAR, true); add("不在", GONE, true);
+      box.append(row);
+    });
+    $("note").textContent = BLIND ? "" : (q.model ? (hasReview ? "一轮：" : "模型说明：") + q.model.note : "") + (hasReview && q.verify ? "　复核：" + q.verify.note : "");
+    $("next").disabled = !complete(q);
+    $("endCanvas").classList.toggle("pickable", !BLIND && !!focus);
+    renderRfid(q);
+    renderHeader();
+    renderSyncNotes();
+    paintStills(q);
+  }
+  function renderHeader() {
+    const confirmed = QUESTIONS.filter(x => state.answers[x.id] && state.answers[x.id].confirmed);
+    const changed = confirmed.filter(x => state.answers[x.id].changed).length;
+    const left = QUESTIONS.filter(x => important(x) && !isDone(x)).length;
+    const wrong = QUESTIONS.filter(x => state.answers[x.id] && state.answers[x.id].verdict === "wrong").length;
+    const byRfid = QUESTIONS.filter(x => isRfid(state.answers[x.id])).length;
+    const where = state.index >= QUESTIONS.length ? "已到最后（共 " + QUESTIONS.length + " 段）" : "第 " + (state.index + 1) + " / " + QUESTIONS.length + " 段";
+    $("progress").textContent = where + "，已确认 " + confirmed.length + "，标错 " + wrong + "，改过 " + changed + (byRfid ? "，按 RFID " + byRfid : "") + (hasImportant ? "，重点段还剩 " + left : "");
+    const spent = confirmed.reduce((n, x) => n + (state.answers[x.id].ms || 0), 0);
+    $("timing").textContent = confirmed.length ? "平均每段 " + (spent / 1000 / confirmed.length).toFixed(1) + " 秒" : "";
+    $("prev").disabled = state.index === 0;
+    renderOverview();
+  }
+
+  function assign(letter, value) {
+    const rec = record(current());
+    Object.keys(rec.map).forEach(other => {
+      if (other !== letter && rec.map[other] === value && value !== UNCLEAR && value !== GONE) delete rec.map[other];
+    });
+    rec.map[letter] = value; rec.confirmed = false; selected = null; touched = true;
+    if (rec.verdict === RFID) { delete rec.verdict; delete rec.note; }   // a person is judging it now
+    save(); renderPanel();
+  }
+
+  // Normal page: with a letter selected (letter key or its row), a click on a box (or its label) in the end picture gives
+  // that box's number to the letter. Overlapping boxes: a label wins, then the smallest box under the pointer.
+  function pickOnEndPicture(e) {
+    if (BLIND || !ready || state.index >= QUESTIONS.length) return;
+    const q = current(), letter = focusLetter(q);
+    if (!letter || !q.boxes) return;
+    const canvas = $("endCanvas"), r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const x = (e.clientX - r.left) / r.width * canvas.width, y = (e.clientY - r.top) / r.height * canvas.height;
+    const inside = rect => x >= rect[0] && x <= rect[0] + rect[2] && y >= rect[1] && y <= rect[1] + rect[3];
+    const label = shownLabels.end.find(item => inside(item.rect));
+    const boxes = q.boxes.out.filter(item => item.box && inside(item.box)).sort((a, b) => a.box[2] * a.box[3] - b.box[2] * b.box[3]);
+    const number = label ? label.key : boxes.length ? boxes[0].label : null;
+    if (number !== null && q.out.some(item => item.label === number)) assign(letter, number);
+  }
+
+  let stillToken = 0;
+  const bases = { start: document.createElement("canvas"), end: document.createElement("canvas") };
+  bases.start.width = bases.start.height = bases.end.width = bases.end.height = 640;
+  const baseFor = { start: null, end: null };
+  // ---------- boxes and labels on the pictures ----------
+  // A label is a row of parts drawn side by side. In the normal page the big part is always a letter in its own colour
+  // (start: the letter of that mouse; end: the letter the current answer gives that box), the end number is a small
+  // neutral part after it; an end box no letter has is grey with only its number. Blind mode: end numbers only.
+  const LABEL_H = 28, SIDE = 640;
+  const MAIN = "bold 24px -apple-system, sans-serif", SMALL = "600 15px -apple-system, sans-serif";
+  const GREY = "#c8c8c8", NEUTRAL_FILL = "rgba(16,18,20,0.88)", NEUTRAL_INK = "#e8ecef";
+  const BAR = [0, 0, SIDE, 24];                    // the clips' START / END bar: labels keep off it too
+  function letterColour(q, letter) { const item = q.in.find(i => i.label === letter); return item ? item.colour : GREY; }
+  function outline(context, box, colour, width) {
+    context.lineWidth = width || 3; context.strokeStyle = colour;
+    context.strokeRect(box[0], box[1], box[2], box[3]);
+  }
+  const bigPart = (text, colour) => ({ text: text, font: MAIN, fill: colour, ink: "#111" });
+  const smallPart = text => ({ text: text, font: SMALL, fill: NEUTRAL_FILL, ink: NEUTRAL_INK });
+  function partWidth(context, part) { context.font = part.font; return Math.ceil(context.measureText(part.text).width) + 12; }
+  function endParts(q, number, letter) {
+    return letter ? [bigPart(letter, letterColour(q, letter)), smallPart(number + "号")] : [{ text: number + "号", font: SMALL, fill: GREY, ink: "#111" }];
+  }
+  function overlapArea(a, b) {
+    const w = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]), h = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
+    return w > 0 && h > 0 ? w * h : 0;
+  }
+  // Where each label goes: above the box's top-left corner if that is free; otherwise inside the top-left corner, below
+  // the box, inside the bottom-left corner, then the same on the right. "Free" = not on another label and not on
+  // another box (its own box does not count). When nothing is free the spot with the least overlap wins.
+  function placeLabels(items, boxes) {
+    const placed = [];
+    return items.map(item => {
+      const [x, y, w, h] = item.box, lw = item.width, lh = LABEL_H;
+      const spots = [[x, y - lh], [x + 2, y + 2], [x, y + h], [x + 2, y + h - lh - 2],
+                     [x + w - lw, y - lh], [x + w - lw - 2, y + 2], [x + w - lw, y + h], [x + w - lw - 2, y + h - lh - 2]];
+      let best = null, bestScore = Infinity;
+      spots.forEach(([sx, sy]) => {
+        const cx = Math.min(Math.max(0, sx), SIDE - lw), cy = Math.min(Math.max(0, sy), SIDE - lh);
+        const rect = [cx, cy, lw, lh];
+        let score = cx !== sx || cy !== sy ? 1 : 0;                       // had to be pushed back into the picture
+        placed.forEach(other => { score += 4 * overlapArea(rect, other); });
+        boxes.forEach(other => { if (other !== item.box) score += overlapArea(rect, other); });
+        if (score < bestScore) { best = rect; bestScore = score; }
+      });
+      placed.push(best);
+      return best;
+    });
+  }
+  // items: [{box, colour, parts|null, thin, key}] -> draws outlines, then labels; returns [{key, text, rect, colour}]
+  function drawBoxes(context, items, boxes) {
+    items.forEach(item => outline(context, item.box, item.colour, item.thin ? 1 : 3));
+    const labelled = items.filter(item => item.parts);
+    labelled.forEach(item => { item.width = item.parts.reduce((n, part) => n + partWidth(context, part), 0); });
+    const rects = placeLabels(labelled, boxes);
+    return labelled.map((item, i) => {
+      let left = rects[i][0];
+      const top = rects[i][1];
+      item.parts.forEach(part => {
+        const pw = partWidth(context, part);
+        context.fillStyle = part.fill; context.fillRect(left, top, pw, LABEL_H);
+        context.font = part.font; context.fillStyle = part.ink; context.textBaseline = "middle"; context.fillText(part.text, left + 6, top + 15);
+        left += pw;
+      });
+      return { key: item.key, text: item.parts.map(part => part.text).join(" "), rect: rects[i], colour: item.colour };
+    });
+  }
+  const shownLabels = { start: [], end: [] };
+  function paintStart(context, q) {
+    const items = q.boxes.in.filter(item => item.box).map(item => ({ key: item.label, box: item.box, colour: letterColour(q, item.label), parts: [bigPart(item.label, letterColour(q, item.label))] }));
+    return drawBoxes(context, items, items.map(item => item.box).concat([BAR]));
+  }
+  function holderOf(q, number) { const map = record(q).map; return q.in.map(i => i.label).find(letter => map[letter] === number) || null; }
+  function paintEnd(context, q) {
+    const items = q.boxes.out.filter(item => item.box).map(item => {
+      if (BLIND) {                                 // blind: only the end number, no link to a letter (unchanged)
+        const own = q.out.find(o => o.label === item.label);
+        const colour = own ? own.colour : GREY;
+        return { key: item.label, box: item.box, colour: colour, parts: [bigPart(item.label, colour)] };
+      }
+      const letter = holderOf(q, item.label);
+      return { key: item.label, box: item.box, colour: letter ? letterColour(q, letter) : GREY, parts: endParts(q, item.label, letter) };
+    });
+    return drawBoxes(context, items, items.map(item => item.box).concat([BAR]));
+  }
+  function paintStills(q) {
+    [["start", "startCanvas", paintStart], ["end", "endCanvas", paintEnd]].forEach(([which, canvasId, paint]) => {
+      if (baseFor[which] !== q.id) return;
+      const canvas = $(canvasId), context = canvas.getContext("2d");
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bases[which], 0, 0);
+      shownLabels[which] = q.boxes ? paint(context, q) : [];
+      canvas.dataset.labels = JSON.stringify(shownLabels[which]);
+    });
+  }
+  function grabOne(q, which, canvasId, atEnd, token) {
+    baseFor[which] = null;
+    const shown = $(canvasId); shown.getContext("2d").clearRect(0, 0, shown.width, shown.height);
+    shownLabels[which] = []; shown.dataset.labels = "[]";
+    const probe = document.createElement("video");
+    probe.muted = true; probe.preload = "auto"; probe.src = q.clip;
+    probe.addEventListener("loadedmetadata", () => { probe.currentTime = atEnd ? Math.max(0, probe.duration - 0.1) : 0.1; });
+    probe.addEventListener("seeked", () => {
+      if (token === stillToken) {
+        bases[which].getContext("2d").drawImage(probe, 0, 0, 640, 640);
+        baseFor[which] = q.id;
+        paintStills(q);
+      }
+      probe.removeAttribute("src"); probe.load();
+    });
+  }
+  function grabStills(q) { stillToken += 1; grabOne(q, "start", "startCanvas", false, stillToken); grabOne(q, "end", "endCanvas", true, stillToken); }
+
+  // how: "explicit" when a person picked this question (jump box, overview); otherwise the page moved by itself and
+  // claims the question, moving on when someone else is already there.
+  function open(how) {
+    touched = false;
+    settleDeferred(currentId());
+    document.body.dataset.q = currentId() || "";                  // tests compare it with data-here
+    unclaimed = how === "explicit" ? null : currentId();          // claimed with every heartbeat until the server gives it
+    if (state.index >= QUESTIONS.length) { finish(); announce(false); return; }
+    $("work").style.display = ""; $("done").style.display = "none";
+    const q = current();
+    selected = null;
+    video.src = q.clip; video.playbackRate = rate; video.play().catch(() => {});
+    grabStills(q);
+    $("toggle").textContent = "暂停";
+    openedAt = document.visibilityState === "hidden" ? null : performance.now();
+    renderPanel(); showRate();
+    if (ready) announce(how !== "explicit");
+  }
+  function renderOrOpen() { if (state.index >= QUESTIONS.length) open(); else { selected = null; renderPanel(); } }
+  function finish() {
+    video.pause(); video.removeAttribute("src"); video.load();
+    $("work").style.display = "none"; $("done").style.display = "block";
+    renderDone();
+    renderHeader();
+    save();
+  }
+  // ---------- the end of a filter: say what is left, never "done" while something is left ----------
+  const isConfirmed = q => !!state.answers[q.id] && state.answers[q.id].confirmed === true;
+  const isDone = q => isConfirmed(q) || isRfid(state.answers[q.id]);     // answered: by a person, or from RFID
+  function openIndexes() {               // questions the current filter shows that are not confirmed yet
+    const out = [];
+    QUESTIONS.forEach((q, i) => { if (allowed(i) && !isDone(q)) out.push(i); });
+    return out;
+  }
+  function filterName(value) { const o = $("filter").querySelector('option[value="' + (value || state.filter) + '"]'); return o ? o.textContent : String(value || state.filter); }
+  let doneAction = null;
+  function renderDone() {
+    const total = QUESTIONS.length, left = openIndexes();
+    const leftAll = QUESTIONS.filter(q => !isDone(q)).length;
+    const name = "「" + filterName() + "」";
+    const counts = "这个筛选下还剩 " + left.length + " 段没确认；全部 " + total + " 段里还剩 " + leftAll + " 段没确认。";
+    const go = $("doneGo");
+    doneAction = null; go.hidden = true;
+    const free = left.filter(i => !takenByOther(i)), busy = left.length - free.length;
+    const busyText = busy ? "其中 " + busy + " 段别人正在看，会跳过。" : "";
+    if (left.length && free.length) {
+      $("doneTitle").textContent = "到结尾了：" + name + "前面还有 " + left.length + " 段没确认";
+      $("doneText").textContent = counts + busyText + "按回车或点下面的按钮，跳到这个筛选下第一段没确认的。";
+      doneAction = () => goTo(free[0]);
+      go.textContent = "跳到第 " + (free[0] + 1) + " 段（回车）";
+    } else if (left.length) {
+      $("doneTitle").textContent = "到结尾了：" + name + "前面还有 " + left.length + " 段没确认，都有人正在看";
+      $("doneText").textContent = counts + "正在看的人：" + names(server.people.filter(p => left.some(i => QUESTIONS[i].id === p.qid))) + "。也可以照样打开。";
+      doneAction = () => jumpToIndex(left[0]);
+      go.textContent = "仍然打开第 " + (left[0] + 1) + " 段（有人在看）";
+    } else if (leftAll) {
+      const firstFree = QUESTIONS.findIndex((q, i) => !isDone(q) && !takenByOther(i));
+      const first = firstFree >= 0 ? firstFree : QUESTIONS.findIndex(q => !isDone(q));
+      $("doneTitle").textContent = name + "下没有还没确认的段了";
+      $("doneText").textContent = counts + "按回车或点下面的按钮，改看「" + filterName("todo") + "」。";
+      doneAction = () => { state.filter = "todo"; $("filter").value = "todo"; goTo(first); };
+      go.textContent = "改看「" + filterName("todo") + "」，跳到第 " + (first + 1) + " 段（回车）";
+    } else {
+      $("doneTitle").textContent = "这一轮看完了：全部 " + total + " 段都确认过了";
+      $("doneText").textContent = "点右上角“导出结果”下载结果文件；也可以“下载进度文件”，在电脑之间搬。";
+    }
+    go.hidden = !doneAction;
+  }
+  function goTo(index) {
+    hideJumpNote();
+    bank();
+    state.index = Math.max(0, Math.min(index, QUESTIONS.length));
+    lastDirection = 1;
+    save(); open("auto");
+  }
+  // Where a new filter starts: the current question if the filter shows it; else the next question it shows after the
+  // current position; else (nothing after it, e.g. at the end) the first question it shows that is not confirmed yet.
+  function landingForFilter() {
+    if (state.index < QUESTIONS.length && allowed(state.index)) return state.index;
+    for (let i = state.index + 1; i < QUESTIONS.length; i++) if (allowed(i) && !takenByOther(i)) return i;
+    const left = openIndexes(), free = left.filter(i => !takenByOther(i));
+    return free.length ? free[0] : left.length ? left[0] : QUESTIONS.length;
+  }
+  function allowed(index) {
+    const q = QUESTIONS[index];
+    if (state.filter === "todo") return !isDone(q);
+    if (state.filter === "wrong") return !!state.answers[q.id] && state.answers[q.id].verdict === "wrong";
+    if (state.filter === "unsure") return hasReview && visibleFlags(q).includes("still_unsure");
+    if (state.filter === "verify") return hasReview && visibleFlags(q).some(f => ["verify_wrong", "verify_unclear", "no_verify", "no_model"].includes(f));
+    return state.filter === "all" || important(q);
+  }
+  // Previous / next question the filter shows, skipping the ones someone else is looking at.
+  function move(direction) {
+    hideJumpNote();
+    bank();
+    lastDirection = direction;
+    let index = state.index + direction;
+    const skipped = [];
+    while (index >= 0 && index < QUESTIONS.length && (!allowed(index) || takenByOther(index))) {
+      if (allowed(index)) skipped.push({ index: index });
+      index += direction;
+    }
+    showSkipped(skipped);
+    if (index < 0) { save(); return; }
+    state.index = Math.min(index, QUESTIONS.length);
+    save(); open("auto");
+  }
+  function accept() {
+    if (state.index >= QUESTIONS.length) return;
+    const q = current();
+    if (!complete(q)) return;
+    const rec = record(q);
+    rec.confirmed = true; rec.changed = hasPrefill ? !sameAsModel(q, rec.map) : false; rec.verdict = "right"; touched = true;
+    againstNewer(q.id);
+    move(1);
+  }
+  function markWrong() {
+    if (state.index >= QUESTIONS.length) return;
+    const rec = record(current());
+    rec.verdict = "wrong"; rec.confirmed = false; touched = true;
+    againstNewer(current().id);
+    move(1);
+  }
+  // Confirmed (or marked) on screen while someone's newer version waited (the note above the answers): when the two
+  // differ, save it against the version shown, so the server asks who is right instead of the newer one winning quietly.
+  function againstNewer(id) {
+    const newer = server.on && server.deferred[id];
+    if (!newer) return;
+    if (contentKey(state.answers[id]) === contentKey(newer)) adopt(id, newer, true);
+    else if (!isDirty(id)) server.forced[id] = true;
+  }
+  // ---------- answers from RFID (docs/0003): the reads on the same track just before / after, and what they give ----------
+  function rfidEvidence(q) { const data = !BLIND && window.GOLD_RFID; return data && data.questions ? data.questions[q.id] || null : undefined; }
+  function renderRfid(q) {
+    const box = $("rfidBox"), ev = rfidEvidence(q);
+    box.hidden = ev === undefined;
+    if (ev === undefined) return;
+    const secs = window.GOLD_RFID.seconds || 20;
+    const one = v => v === UNCLEAR ? "定不了" : v === GONE ? "不在" : v + "号";
+    if (!ev) { $("rfidEvidence").textContent = "RFID：这一题前后 " + secs + " 秒内，同一条轨迹上没有读数（中间隔着接触的不算）。"; $("rfidUse").disabled = true; return; }
+    const side = (items, part, word) => items.map(item => { const r = ev[part][item.label]; return item.label + " " + (r ? r.tag + "（" + word + Math.abs(r.dt).toFixed(1) + " 秒）" : "没有读数"); }).join("；");
+    $("rfidEvidence").textContent = "RFID（同一条轨迹，前后 " + secs + " 秒内，中间没有接触）：字母 " + side(q.in, "in", "题结束前 ") + "；数字 " + side(q.out, "out", "题开始后 ") + "。推出：" + q.in.map(item => item.label + "→" + one(ev.answer[item.label])).join("，") + "。";
+    $("rfidUse").disabled = false;
+  }
+  function useRfid() {
+    if (state.index >= QUESTIONS.length) return;
+    const q = current(), ev = rfidEvidence(q);
+    if (!ev) return;
+    const rec = record(q);
+    rec.map = {}; q.in.forEach(item => { rec.map[item.label] = ev.answer[item.label] || UNCLEAR; });
+    rec.confirmed = false; rec.verdict = RFID; delete rec.changed; delete rec.note; touched = true;
+    againstNewer(q.id);
+    move(1);
+  }
+  function allUnclear() { current().in.forEach(item => assign(item.label, UNCLEAR)); }
+  function replay() { video.currentTime = 0; video.play().catch(() => {}); $("toggle").textContent = "暂停"; }
+  function toggle() {
+    if (video.paused) { video.play().catch(() => {}); $("toggle").textContent = "暂停"; }
+    else { video.pause(); $("toggle").textContent = "播放"; }
+  }
+  function jump() {
+    const input = $("jumpTo");
+    if (!input.value || !input.reportValidity()) return;
+    const index = Number(input.value) - 1;
+    input.value = ""; input.blur();
+    jumpToIndex(index);
+  }
+
+  // ---------- overview: one cell per question, coloured by its status in this page's progress (read only) ----------
+  // Same rules as `idgold state overview`: confirmed with an "unclear" letter -> unclear; else confirmed -> changed /
+  // same; not confirmed but marked wrong -> wrong; everything else (never seen, or seen and not confirmed) -> todo.
+  const STATUS_ORDER = ["same", "changed", "unclear", "wrong", "rfid", "todo"];
+  const CATEGORY_ORDER = ["high", "medium", "low", "unclear", "no_model", "tracker", "food", "verify_wrong", "verify_unclear", "verify_ok", "no_verify", "still_unsure"];
+  function statusOf(q) {
+    const rec = state.answers[q.id];                // never record(q): that would add a record
+    if (rec && rec.confirmed === true) {
+      if (Object.values(rec.map || {}).includes(UNCLEAR)) return "unclear";
+      return rec.changed ? "changed" : "same";
+    }
+    if (rec && rec.verdict === "wrong") return "wrong";
+    if (isRfid(rec)) return "rfid";
+    return "todo";
+  }
+  function statusName(status) {
+    return { same: hasPrefill ? "已确认·没改" : "已确认", changed: "已确认·改过", unclear: "已确认·有看不清", wrong: "标错（还没改完）", rfid: "按 RFID（人判断不了）", todo: "没看（还没确认）" }[status];
+  }
+  function categories() {                          // only the kinds this page really has, like the filter list
+    const out = [];
+    if (hasImportant) {
+      out.push({ key: "important", name: "重点段", test: important });
+      out.push({ key: "other", name: "其他段（不是重点段）", test: q => !important(q) });
+    }
+    CATEGORY_ORDER.forEach(flag => {
+      if (QUESTIONS.some(q => visibleFlags(q).includes(flag))) out.push({ key: flag, name: BADGES[flag][0], test: q => visibleFlags(q).includes(flag) });
+    });
+    return out;
+  }
+  let overviewOpen = false, ovHighlight = null, ovCells = null;
+  function buildOverview() {
+    const grid = $("ovGrid"); grid.textContent = "";
+    ovCells = [];
+    for (let start = 0; start < QUESTIONS.length; start += 50) {
+      const row = document.createElement("div"); row.className = "ov-row";
+      const rn = document.createElement("span"); rn.className = "rn"; rn.textContent = start + 1; row.append(rn);
+      for (let g = start; g < Math.min(start + 50, QUESTIONS.length); g += 10) {
+        const grp = document.createElement("div"); grp.className = "ov-grp";
+        for (let i = g; i < Math.min(g + 10, QUESTIONS.length); i++) {
+          const cell = document.createElement("button");
+          cell.type = "button"; cell.dataset.i = i; cell.setAttribute("aria-label", "第 " + (i + 1) + " 段");
+          grp.append(cell); ovCells.push(cell);
+        }
+        row.append(grp);
+      }
+      grid.append(row);
+    }
+    grid.onclick = e => {
+      const cell = e.target.closest && e.target.closest(".cell");
+      if (!cell) return;
+      setOverview(false);
+      jumpToIndex(Number(cell.dataset.i));
+    };
+    $("ovCats").onclick = e => {
+      const row = e.target.closest && e.target.closest(".cat");
+      if (!row) return;
+      ovHighlight = ovHighlight === row.dataset.key ? null : row.dataset.key;
+      renderOverview();
+    };
+  }
+  function renderOverview() {
+    if (!overviewOpen) return;
+    if (!ovCells) buildOverview();
+    const counts = {}; STATUS_ORDER.forEach(st => { counts[st] = 0; });
+    const statuses = QUESTIONS.map(statusOf);
+    const cats = categories();
+    const lit = ovHighlight ? cats.find(c => c.key === ovHighlight) : null;
+    if (!lit) ovHighlight = null;
+    QUESTIONS.forEach((q, i) => {
+      const st = statuses[i]; counts[st] += 1;
+      const cell = ovCells[i];
+      const cls = "cell st-" + st + (i === state.index ? " here" : "") + (lit && !lit.test(q) ? " dim" : "");
+      if (cell.className !== cls) cell.className = cls;
+      cell.dataset.status = st;
+      const flags = visibleFlags(q).map(f => BADGES[f][0]);
+      const there = server.on ? othersOn(q.id) : [];
+      if (there.length) cell.classList.add("busy");
+      cell.dataset.busy = names(there);
+      const saved = server.on && isKept(server.base[q.id]) ? "；" + whoText(server.base[q.id]) : "";
+      cell.title = "第 " + (i + 1) + " 段：" + statusName(st) + saved + (flags.length ? "；" + flags.join("、") : "") + (allowed(i) ? "" : "（当前筛选里不显示）") + (there.length ? "；" + names(there) + " 正在看（从 " + there.map(p => shortTime(p.since)).join("、") + " 起）" : "");
+    });
+    const total = QUESTIONS.length, done = counts.same + counts.changed + counts.unclear;
+    $("overview").dataset.total = total;
+    $("ovSummary").textContent = "已确认 " + done + " / " + total + "（" + Math.floor(done * 100 / total) + "%），标错 " + counts.wrong + "，没看 " + counts.todo;
+    const shown = QUESTIONS.filter((q, i) => allowed(i)).length, left = openIndexes().length;
+    $("ovFilter").textContent = "当前筛选「" + filterName() + "」：" + shown + " 段，其中 " + left + " 段还没确认" + (state.index < total ? "；当前第 " + (state.index + 1) + " 段" : "；当前在结尾");
+    $("ovPeople").textContent = server.on && server.people.length ? "带紫点的格子有人正在看：" + server.people.filter(p => p.qid && QIDS.has(p.qid)).map(p => (p.by || "没填名字的人") + " 第 " + (indexOf(p.qid) + 1) + " 段").join("、") : "";
+    const legend = $("ovLegend"); legend.textContent = "";
+    STATUS_ORDER.forEach(st => {
+      if (st === "changed" && !hasPrefill && !counts.changed) return;      // nothing can be "changed" without a pre-fill
+      if (st === "rfid" && !counts.rfid) return;                          // only where there are answers from RFID
+      const item = document.createElement("span"); item.className = "lg"; item.dataset.status = st; item.dataset.count = counts[st];
+      const sw = document.createElement("span"); sw.className = "sw st-" + st;
+      const b = document.createElement("b"); b.textContent = counts[st];
+      item.append(sw, document.createTextNode(statusName(st) + " "), b);
+      legend.append(item);
+    });
+    const box = $("ovCats"); box.textContent = "";
+    cats.forEach(cat => {
+      const c = {}; STATUS_ORDER.forEach(st => { if (st !== "rfid" || counts.rfid) c[st] = 0; });   // as idgold state overview
+      let n = 0;
+      QUESTIONS.forEach((q, i) => { if (cat.test(q)) { n += 1; c[statuses[i]] += 1; } });
+      const confirmed = c.same + c.changed + c.unclear;
+      const row = document.createElement("button");
+      row.type = "button"; row.className = "cat" + (ovHighlight === cat.key ? " on" : "");
+      row.dataset.key = cat.key; row.dataset.total = n; row.dataset.confirmed = confirmed; row.dataset.counts = JSON.stringify(c);
+      row.title = ovHighlight === cat.key ? "再点一次：取消突出" : "点一下：格子里只突出这一类";
+      const name = document.createElement("span"); name.textContent = cat.name;
+      const bar = document.createElement("span"); bar.className = "bar";
+      STATUS_ORDER.forEach(st => { if (st !== "todo" && c[st]) { const seg = document.createElement("i"); seg.className = "st-" + st; seg.style.width = (c[st] * 100 / n) + "%"; bar.append(seg); } });
+      const value = document.createElement("span"); value.className = "cv";
+      value.textContent = "已确认 " + confirmed + " / " + n + "（" + Math.floor(confirmed * 100 / n) + "%）" + (c.wrong ? "，标错 " + c.wrong : "");
+      row.append(name, bar, value);
+      box.append(row);
+    });
+  }
+  function setOverview(on) {
+    overviewOpen = !!on;
+    $("overview").hidden = !overviewOpen;
+    $("overviewBtn").setAttribute("aria-expanded", String(overviewOpen));
+    $("overviewBtn").classList.toggle("on", overviewOpen);
+    if (overviewOpen) { renderOverview(); $("overview").scrollIntoView({ block: "nearest" }); }
+  }
+  // Open a question by its position whatever the filter; when the filter would hide it, open it anyway and say so.
+  function jumpToIndex(index) {
+    bank();
+    state.index = Math.max(0, Math.min(index, QUESTIONS.length - 1));
+    save(); open("explicit");
+    if (allowed(state.index)) hideJumpNote();
+    else {
+      $("jumpNote").querySelector(".msg").textContent = "第 " + (state.index + 1) + " 段不在当前筛选「" + filterName() + "」里，照样打开了；之后的上一段、下一段仍按这个筛选走。";
+      $("jumpNote").hidden = false;
+    }
+  }
+  function hideJumpNote() { $("jumpNote").hidden = true; }
+
+  // ---------- export / download / import ----------
+  function download(name, value, indent) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, indent)], { type: "application/json" }));
+    const a = document.createElement("a"); a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  function exportResult() {
+    bank(); save();
+    const answers = {};
+    QUESTIONS.forEach(q => {
+      const rec = state.answers[q.id];
+      if (isKept(rec)) answers[q.id] = { map: rec.map, model: !BLIND && q.model ? q.model.map : null, verify: !BLIND && q.verify ? q.verify.map : null, proposal: !BLIND && q.proposal || null, verdict: rec.verdict, changed: rec.changed, ms: rec.ms };
+    });
+    const body = { meta: DATA.meta, exportedAt: new Date().toISOString(), answers: answers };
+    if (BLIND) body.mode = "blind";
+    download(BLIND ? "gold_check_result_blind.json" : "gold_check_result.json", body, 1);
+  }
+  function exportState() {
+    bank(); save();
+    download("check_state_" + new Date().toISOString().slice(0, 10) + (BLIND ? "_blind" : "") + ".json", snapshot(), 1);
+  }
+  function incomingAnswers(obj) {
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new Error("不认识的文件：里面不是一个 JSON 对象");
+    if (obj.state && typeof obj.state === "object" && obj.key !== undefined) {   // progress snapshot (old browser snapshot or the server file)
+      if (obj.key !== KEY) throw new Error("进度文件对不上这一页：文件的键是 " + obj.key + "，这一页要 " + KEY + "（记录、小时、种子不同，或者盲答 / 非盲答不对应）");
+      return { kind: "进度快照", answers: obj.state.answers || {} };
+    }
+    if (obj.meta && obj.answers && typeof obj.answers === "object") {            // export of the result button
+      const m = obj.meta, d = DATA.meta;
+      if (String(m.session) !== String(d.session) || String(m.hour) !== String(d.hour) || String(m.seed) !== String(d.seed)) {
+        throw new Error("导出结果对不上这一页：文件是 " + m.session + " / " + m.hour + " / 种子 " + m.seed + "，这一页是 " + d.session + " / " + d.hour + " / 种子 " + d.seed);
+      }
+      if ((obj.mode === "blind") !== BLIND) throw new Error("导出结果对不上这一页：" + (BLIND ? "这是普通模式的结果，不能导入盲答" : "这是盲答的结果，不能导入普通模式"));
+      const answers = {};
+      Object.keys(obj.answers).forEach(id => {
+        const r = obj.answers[id];
+        if (!r || typeof r !== "object") return;
+        answers[id] = { map: r.map || {}, ms: r.ms || 0, confirmed: r.verdict === "right", changed: !!r.changed, verdict: r.verdict };
+      });
+      return { kind: "导出结果", answers: answers };
+    }
+    throw new Error("不认识的文件格式：既不是进度快照（有 key 和 state），也不是导出结果（有 meta 和 answers）");
+  }
+  function importText(text) {
+    let obj;
+    try { obj = JSON.parse(text); } catch (e) { showNotice("导入失败：文件不是有效的 JSON。", "error"); return; }
+    let found;
+    try { found = incomingAnswers(obj); } catch (e) { showNotice("导入失败：" + e.message, "error"); return; }
+    const ids = new Set(QUESTIONS.map(q => q.id));
+    const total = Object.keys(found.answers).length;
+    let dropped = 0, unknown = 0, confirmed = 0, wrong = 0, changed = 0;
+    const take = {};
+    Object.keys(found.answers).forEach(id => {
+      const rec = found.answers[id];
+      if (!ids.has(id)) { unknown += 1; return; }
+      if (!isKept(rec)) { dropped += 1; return; }
+      take[id] = rec;
+      if (rec.confirmed) { confirmed += 1; if (rec.changed) changed += 1; } else wrong += 1;
+    });
+    bank();
+    const conflicted = mergeIncoming(take);
+    const kept = confirmed + wrong;
+    let text2 = "导入 " + kept + " 条（来自" + found.kind + "）：已确认 " + confirmed + "，标错 " + wrong + "，改过 " + changed + "。";
+    if (dropped || unknown || total !== kept) {
+      const parts = ["文件里共 " + total + " 条"];
+      if (dropped) parts.push(dropped + " 条既没确认也没标错，已丢掉");
+      if (unknown) parts.push(unknown + " 条不在这一页的题目里，已忽略");
+      text2 += "（" + parts.join("，") + "）";
+    }
+    text2 += server.on ? "和文件不同的段：文件里没有答案的已补存；" + (conflicted ? conflicted + " 段文件里已有不同的答案，没有覆盖，见上面的冲突，逐段选。" : "没有和文件里答案不同的段。") : "同一段的旧记录已被替换，其余保留。";
+    save(); flush(false); renderOrOpen();
+    showNotice(text2, "ok");
+  }
+
+  // ---------- video overlay ----------
+  const FREEZE = 12, FPS = 30;
+  function paintFrame(context, q) {
+    const data = (window.GOLD_FRAMES || {})[q.id];
+    if (!data || !data.f.length) return [];
+    const index = Math.round(video.currentTime * FPS);
+    const k = Math.max(0, Math.min(data.f.length - 1, index - FREEZE));
+    const flat = data.f[k];
+    const inByTrack = {}, outByTrack = {};
+    data.in.forEach(item => { inByTrack[item.t] = item; });
+    data.out.forEach(item => { outByTrack[item.t] = item; });
+    const items = [];
+    for (let i = 0; i < flat.length; i += 5) {
+      const track = flat[i], box = [flat[i + 1], flat[i + 2], flat[i + 3], flat[i + 4]];
+      const start = inByTrack[track], end = outByTrack[track];
+      if (end && k >= end.from) {                  // end stage: like the end picture
+        const letter = holderOf(q, end.label);
+        items.push({ key: end.label, box: box, colour: letter ? letterColour(q, letter) : GREY, parts: endParts(q, end.label, letter) });
+      } else if (start) {
+        const colour = letterColour(q, start.label);
+        items.push({ key: start.label, box: box, colour: colour, parts: k <= start.to ? [bigPart(start.label, colour)] : null });
+      } else {
+        items.push({ key: "", box: box, colour: "#ffffff", parts: null, thin: true });
+      }
+    }
+    return drawBoxes(context, items, items.map(item => item.box).concat([BAR]));
+  }
+  // Blind mode: what the labelled clips used to show, now drawn by the page so the clips can be plain. During the
+  // start window each start box with its letter, during the end window each end box with its number (in the number's
+  // own colour, as in the blind end picture); nothing in between, so no colour follows a mouse and no answer shows.
+  function paintFrameBlind(context, q) {
+    const data = (window.GOLD_FRAMES || {})[q.id];
+    if (!data || !data.f.length) return [];
+    const index = Math.round(video.currentTime * FPS);
+    const k = Math.max(0, Math.min(data.f.length - 1, index - FREEZE));
+    const flat = data.f[k];
+    const inByTrack = {}, outByTrack = {};
+    data.in.forEach(item => { inByTrack[item.t] = item; });
+    data.out.forEach(item => { outByTrack[item.t] = item; });
+    const items = [], boxes = [BAR];
+    for (let i = 0; i < flat.length; i += 5) {
+      const track = flat[i], box = [flat[i + 1], flat[i + 2], flat[i + 3], flat[i + 4]];
+      const start = inByTrack[track], end = outByTrack[track];
+      boxes.push(box);
+      if (end && k >= end.from) {
+        const own = q.out.find(o => o.label === end.label), colour = own ? own.colour : GREY;
+        items.push({ key: end.label, box: box, colour: colour, parts: [bigPart(end.label, colour)] });
+      } else if (start && k <= start.to) {
+        const colour = letterColour(q, start.label);
+        items.push({ key: start.label, box: box, colour: colour, parts: [bigPart(start.label, colour)] });
+      }
+    }
+    return drawBoxes(context, items, boxes);
+  }
+  function tick() {
+    const canvas = $("videoOverlay"), context = canvas.getContext("2d");
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    const q = current();
+    const labels = q && video.readyState >= 2 ? (BLIND ? paintFrameBlind : paintFrame)(context, q) : [];
+    canvas.dataset.labels = JSON.stringify(labels);
+    requestAnimationFrame(tick);
+  }
+
+  // ---------- wiring ----------
+  function setup() {
+    hasModel = !BLIND && QUESTIONS.some(q => q.model);
+    hasReview = !BLIND && QUESTIONS.some(q => q.verify);
+    hasPrefill = !BLIND && QUESTIONS.some(q => q.model || q.proposal);
+    hasImportant = !BLIND && QUESTIONS.some(important);
+    document.body.classList.toggle("has-review", hasReview);
+    document.body.classList.toggle("blind", BLIND);
+    const filter = $("filter");
+    if (!hasReview) { filter.querySelector('option[value="verify"]').remove(); filter.querySelector('option[value="unsure"]').remove(); }
+    if (!hasImportant) filter.querySelector('option[value="important"]').remove();
+    if (BLIND) { $("badges").hidden = true; $("blindBanner").hidden = false; $("title").textContent = "小鼠对应检查（盲答）"; document.title = "小鼠对应检查（盲答）"; $("endCap").textContent = "结尾（数字）"; $("endCanvas").setAttribute("aria-label", "结尾画面，小鼠标着数字"); }
+    $("heading").textContent = BLIND ? "盲答：开头的每只鼠，结尾是几号？" : hasReview ? "颜色一直跟着同一只鼠吗？（预填的是复核后的答案）" : hasPrefill ? "颜色一直跟着同一只鼠吗？（预填的是模型第一轮的答案）" : "颜色一直跟着同一只鼠吗？（没有预填，每个字母要你来选）";
+    const saving = "进度自动保存：用 <code>idgold server</code> 打开时按段写进工作目录里的进度文件，记下你的名字；几个人可以同时标，别人刚标完的段几秒内就显示出来，“下一段”会跳过别人正在看的段。直接打开静态页时只存这个浏览器；也可以随时“下载进度文件”或“导出结果”。";
+    $("help").innerHTML = (hasPrefill
+      ? "对就按<kbd>回车</kbd>，不对按 <kbd>W</kbd> 先标记，回头再改。要改：直接点按钮，或按字母键选中那一行再按数字。虚线框的字母没有预填答案，要你来选。"
+      : "每个字母选好结尾的数字（点按钮，或按字母键选中那一行再按数字），选完按<kbd>回车</kbd>确认；拿不准按 <kbd>W</kbd> 先标记，回头再改。虚线框的字母还没有答案。")
+      + (BLIND ? "" : "<br>结尾图上每只鼠标着当前答案给它的字母（旁边小字是号码）：和开头同一个字母、是同一只鼠就对；灰框是还没分给字母的号码。选中一个字母后，也可以直接点结尾图里的框。")
+      + "<br><kbd>U</kbd> 看不清，<kbd>X</kbd> 结尾不在画面，<kbd>Q</kbd> 整段看不清，<kbd>Z</kbd> 或 <kbd>←</kbd> 上一段，<kbd>→</kbd> 下一段（不确认），<kbd>空格</kbd> 暂停，<kbd>R</kbd> 重播，<kbd>V</kbd> 总览（<kbd>Esc</kbd> 关闭）。" + saving;
+    document.querySelectorAll("[data-rate]").forEach(b => { b.onclick = () => { rate = Number(b.dataset.rate); video.playbackRate = rate; showRate(); }; });
+    $("replay").onclick = replay;
+    $("endCanvas").addEventListener("click", pickOnEndPicture);
+    $("toggle").onclick = toggle;
+    $("next").onclick = accept;
+    $("wrong").onclick = markWrong;
+    $("prev").onclick = () => move(-1);
+    $("allUnclear").onclick = allUnclear;
+    $("export").onclick = exportResult;
+    $("exportState").onclick = exportState;
+    $("importBtn").onclick = () => $("importFile").click();
+    $("importFile").onchange = async e => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      let text;
+      try { text = await file.text(); } catch (err) { showNotice("导入失败：读不了这个文件。", "error"); return; }
+      importText(text);
+    };
+    $("jumpGo").onclick = jump;
+    $("jumpTo").max = QUESTIONS.length;
+    $("jumpTo").placeholder = "1–" + QUESTIONS.length;
+    filter.onchange = e => {
+      state.filter = e.target.value; e.target.blur(); hideJumpNote();
+      const target = landingForFilter();
+      if (target !== state.index) goTo(target);
+      else if (state.index >= QUESTIONS.length) finish();      // still at the end: the end page text depends on the filter
+      else save();
+      renderOverview();
+    };
+    $("overviewBtn").onclick = () => setOverview(!overviewOpen);
+    if (categories().length) $("ovHelp").textContent += "点下面的类别，格子里只突出这一类，再点一次取消。";
+    $("ovClose").onclick = () => setOverview(false);
+    $("jumpNoteClose").onclick = hideJumpNote;
+    $("jumpNoteAll").onclick = () => { state.filter = "all"; filter.value = "all"; hideJumpNote(); save(); renderOverview(); };
+    $("doneGo").onclick = () => { if (doneAction) doneAction(); };
+    $("useRemote").onclick = useRemote;
+    $("rfidUse").onclick = useRfid;
+    $("skipClose").onclick = () => { $("skipNote").hidden = true; };
+    $("rename").onclick = () => askName(false);
+    $("nameForm").onsubmit = e => { e.preventDefault(); if (!setName($("nameInput").value)) $("nameInput").focus(); };
+    $("nameCancel").onclick = () => { $("nameDialog").hidden = true; $("nameInput").blur(); };
+    document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("button"); if (b) b.blur(); });
+    document.addEventListener("keydown", e => {
+      if (!$("nameDialog").hidden) return;                        // the name comes first
+      if (e.target && e.target.id === "jumpTo") { if (e.key === "Enter") { e.preventDefault(); jump(); } return; }
+      if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      if (!ready || e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" || e.key === "ArrowLeft") { e.preventDefault(); move(-1); return; }
+      if (e.key === "ArrowRight") { e.preventDefault(); if (state.index < QUESTIONS.length) move(1); return; }
+      if (k === "v") { setOverview(!overviewOpen); return; }
+      if (e.key === "Escape") { if (overviewOpen) setOverview(false); return; }
+      if (state.index >= QUESTIONS.length) { if (k === "enter" && doneAction) { e.preventDefault(); doneAction(); } return; }
+      const q = current(), letter = focusLetter(q);
+      if (k === "enter") { e.preventDefault(); accept(); return; }
+      if (k === "w") { markWrong(); return; }
+      if (k === " ") { e.preventDefault(); toggle(); return; }
+      if (k === "r") { replay(); return; }
+      if (k === "q") { allUnclear(); return; }
+      if (k === "u") { if (letter) assign(letter, UNCLEAR); return; }
+      if (k === "x") { if (letter) assign(letter, GONE); return; }
+      if (/^[a-p]$/.test(k) && q.in.some(item => item.label === k.toUpperCase())) { selected = k.toUpperCase(); renderPanel(); return; }
+      if (letter && q.out.some(item => item.label === k)) assign(letter, k);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (!ready) return;
+      if (document.visibilityState === "hidden") { bank(); openedAt = null; save(); flush(true); heartbeat(false, true); }
+      else { openedAt = performance.now(); announce(!!unclaimed && unclaimed === currentId()); }
+    });
+    window.addEventListener("pagehide", () => { if (ready) { bank(); save(); flush(true); heartbeat(false, true); } });
+    setInterval(() => { if (ready && document.visibilityState !== "hidden") announce(!!unclaimed && unclaimed === currentId()); }, POLL_MS);
+  }
+
+  function loadBlindIds() {
+    return new Promise(resolve => {
+      if (!BLIND) { resolve(); return; }
+      const s = document.createElement("script");
+      s.src = "blind.js"; s.onload = s.onerror = () => resolve();
+      document.head.appendChild(s);
+    });
+  }
+  function loadRfid() {                                          // optional evidence file (docs/0003); never in blind mode
+    return new Promise(resolve => {
+      if (BLIND) { resolve(); return; }
+      const s = document.createElement("script");
+      s.src = "rfid.js"; s.onload = s.onerror = () => resolve();
+      document.head.appendChild(s);
+    });
+  }
+  async function start() {
+    await loadBlindIds();
+    await loadRfid();
+    if (BLIND) {
+      const ids = window.GOLD_BLIND && Array.isArray(window.GOLD_BLIND.ids) ? new Set(window.GOLD_BLIND.ids) : null;
+      QUESTIONS = DATA.questions.filter(q => !ids || ids.has(q.id)).map(q => { const c = Object.assign({}, q); delete c.model; delete c.verify; delete c.proposal; delete c.flags; return c; });
+    }
+    QUESTIONS.forEach(q => QIDS.add(q.id));
+    setup();
+    if (!QUESTIONS.length) {
+      $("work").style.display = "none"; $("done").style.display = "block";
+      $("doneTitle").textContent = "没有可检查的段"; $("doneText").textContent = BLIND ? "blind.js 里的段号在这份页面数据里一个都找不到。" : "页面数据里没有段。";
+      setStatus("browser", "没有可检查的段");
+      return;
+    }
+    await initProgress();
+    if (!Array.from($("filter").options).some(o => o.value === state.filter)) state.filter = "all";
+    $("filter").value = state.filter;
+    state.index = Math.min(state.index, QUESTIONS.length);
+    const stash = lsGet(STASH_KEY);
+    if (server.on && stash && stash.state) offerStash(stash);
+    renderWho();
+    ready = true;
+    save();
+    open("auto");
+    tick();
+    if (server.on && !myName) askName(true);
+  }
+  start();
+})();
+</script>
+</body>
+</html>
